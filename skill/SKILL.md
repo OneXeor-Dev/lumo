@@ -119,8 +119,14 @@ What this tool **does not** do:
 Command:
 
 ```bash
-lumo-theory check --layout path/to/layout.json [--json]
+lumo-theory check --layout path/to/layout.json [--json] [--platform android|ios] [--gestalt]
 ```
+
+`--gestalt` turns on the Gestalt proximity check. It is off by default:
+proximity needs `group` fields that match the groups the designer
+intends, and Figma layer groups are structure, not perception (two
+min/max labels at opposite slider ends share one layer group). Turn it on
+for hand-written layouts whose groups you vouch for.
 
 Layout JSON schema:
 
@@ -143,12 +149,19 @@ Layout JSON schema:
 - `role` ∈ `primary_action | secondary_action | nav_item | tab |
   list_item | input | icon_button | text | image | decorative`
 - `weight` ∈ `primary | secondary | equal` (default `equal`)
-- `group` is a free-form string used by Hick (equal-weight overload) and
-  Gestalt proximity.
+- `group` is a free-form string used by Hick (equal-weight overload among
+  buttons / tabs / nav items — list rows and inputs are not counted) and,
+  with `--gestalt`, by the proximity check (largest gap inside a group vs
+  the gap to the next group, edge to edge; touching groups are skipped).
+- `enclosed` (optional, bool) — the element's group sits inside a visible
+  container (fill / stroke). Gestalt common region: such groups are
+  separated by the edge, so proximity skips them.
 - `fg` / `bg` (optional, v0.2.2) — `#RRGGBB` hex colours. When both are
   present and `role == "text"`, the WCAG luminance contrast check fires
-  (`fitts_color_contrast`): high severity on AA fail (<4.5:1), medium
-  on AAA fail (<7.0:1). `lumo-figma render` populates these from solid
+  (`fitts_color_contrast`): high severity on AA fail (<4.5:1). AAA is
+  an enhanced level, not a defect bar, so it is not reported — run
+  `lumo-wcag check --level AAA` when a team targets it. `lumo-figma
+  render` populates these from solid
   fills; gradients and image fills resolve to `None` (honesty rule).
 - `hit_w` / `hit_h` (optional) — touch container size when it is larger
   than the visible bounds (e.g. a 24dp icon inside a Material 48dp
@@ -839,13 +852,24 @@ What this tool does:
 - Layer names become element IDs (sanitised — spaces and slashes
   become underscores). Frame names become `group` hints. Role
   heuristics from name prefix:
-    - `btn_*` / `*Button*` / `INSTANCE` containing "btn" → `primary_action`
-    - `nav_*` / `bottom_nav` / `tab_bar` → `nav_item`
-    - `icon_*` / square `VECTOR` → `icon`
+    - TEXT in an icon font (Material Symbols / Icons) → `icon`; other
+      `TEXT` → `text` (carries `text`: the visible characters)
+    - `tab` word / `tab_bar` / `bottom_nav` / `nav_*` → `nav_item`
+    - `list item` / `cell` → `list_item`
+    - INSTANCE whose layer or main component (set) name contains button /
+      btn / cta / fab / chip / switch / toggle / checkbox / radio / link,
+      or a frame named `btn_*` / `button*`, ≥32dp → `primary_action`.
+      Being an INSTANCE alone is not enough (titles and backgrounds are
+      instances too in a design-system file)
     - `input_*` / `*field*` → `input`
-    - `TEXT` node → `text`
+    - `icon_*` / square `VECTOR` → `icon`
     - `RECTANGLE` / `VECTOR` / `ELLIPSE` → `image`
     - otherwise → `decorative`
+  Layers inside a tap target (its background, glyph, label) are parts of
+  it, not targets of their own. Each container is its own `group`
+  (repeated layer names get `_2`, `_3`); `enclosed: true` marks children
+  of a filled or stroked container. `screen.unit` is `pt` for iPhone frame
+  widths (375, 390, 393, 402, 430, …), else `dp`; override with `--unit`.
 
 Honesty rule (locked):
 

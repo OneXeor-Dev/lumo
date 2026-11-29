@@ -646,8 +646,8 @@ def test_mcp_figma_render_wrapper_matches_direct_call(
     monkeypatch.setattr(
         server_module,
         "figma_fetch_node_layout",
-        lambda fk, nid, screen_width=None, screen_height=None: _parse_node_layout_payload(
-            payload, nid, screen_width=screen_width, screen_height=screen_height,
+        lambda fk, nid, screen_width=None, screen_height=None, unit=None: _parse_node_layout_payload(
+            payload, nid, screen_width=screen_width, screen_height=screen_height, unit=unit,
         ),
     )
     out = server_module.lumo_figma_render(file_key="abc", node_id="1:23")
@@ -665,7 +665,7 @@ def test_mcp_figma_render_normalises_node_id_dash_to_colon(
     seen_ids: list[str] = []
     payload = _figma_nodes_payload("1:23", children=[])
 
-    def fake(file_key: str, node_id: str, *, screen_width=None, screen_height=None):
+    def fake(file_key: str, node_id: str, *, screen_width=None, screen_height=None, unit=None):
         seen_ids.append(node_id)
         return _parse_node_layout_payload(payload, node_id)
 
@@ -868,3 +868,143 @@ def test_non_text_element_records_bg_not_fg() -> None:
     card = report.elements[0]
     assert card.fg is None
     assert card.bg == "#F0F0F0"
+
+
+# ============================================================================
+# 0.2.3 — dogfood fixes (design-system frame)
+# ============================================================================
+
+
+def _bbox(x: float, y: float, w: float, h: float) -> dict[str, float]:
+    return {"x": x, "y": y, "width": w, "height": h}
+
+
+def _by_id(payload: dict[str, Any], node_id: str = "1:23", **kw: Any) -> dict[str, Any]:
+    report = _parse_node_layout_payload(payload, node_id, **kw)
+    return {e.id: e for e in report.elements}
+
+
+def test_instance_without_interactive_keyword_is_not_a_target() -> None:
+    """In a design-system file titles and backgrounds are instances too."""
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Title", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 60, 321, 41)},
+        {"id": "1:25", "name": "Sheet header", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 400, 411, 36)},
+    ])
+    els = _by_id(payload)
+    assert els["title"].role == "decorative"
+    assert els["sheet_header"].role == "decorative"
+
+
+def test_component_set_name_marks_variant_instance_as_button() -> None:
+    """Variant components are named by properties; the set carries `Button`."""
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Primary", "type": "INSTANCE", "componentId": "c1",
+         "absoluteBoundingBox": _bbox(16, 800, 379, 48)},
+    ])
+    payload["nodes"]["1:23"]["components"] = {"c1": {"name": "Type=Primary, Size=Medium", "componentSetId": "s1"}}
+    payload["nodes"]["1:23"]["componentSets"] = {"s1": {"name": "Button"}}
+    assert _by_id(payload)["primary"].role == "primary_action"
+
+
+def test_layers_inside_a_target_are_not_separate_targets() -> None:
+    """One 44pt button = one target, not three (container, bg, glyph)."""
+    payload = _figma_nodes_payload("1:23", frame_w=402, children=[
+        {"id": "1:24", "name": "Button Group 1", "type": "INSTANCE", "absoluteBoundingBox": _bbox(342, 62, 44, 44),
+         "children": [
+             {"id": "1:25", "name": "BG", "type": "INSTANCE", "absoluteBoundingBox": _bbox(342, 62, 44, 44),
+              "children": [
+                  {"id": "1:26", "name": "Symbol 1", "type": "INSTANCE", "absoluteBoundingBox": _bbox(346, 66, 36, 36)},
+              ]},
+         ]},
+    ])
+    els = _by_id(payload)
+    assert [e.id for e in els.values() if e.role == "primary_action"] == ["button_group_1"]
+
+
+def test_list_item_instance_is_list_item() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Settings List Item", "type": "INSTANCE", "absoluteBoundingBox": _bbox(28, 200, 346, 44)},
+    ])
+    assert _by_id(payload)["settings_list_item"].role == "list_item"
+
+
+def test_tab_word_is_nav_item_but_table_is_not() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Tab 2", "type": "INSTANCE", "absoluteBoundingBox": _bbox(150, 800, 100, 50)},
+        {"id": "1:25", "name": "Table", "type": "FRAME", "absoluteBoundingBox": _bbox(0, 100, 411, 300)},
+    ])
+    els = _by_id(payload)
+    assert els["tab_2"].role == "nav_item"
+    assert els["table"].role == "decorative"
+
+
+def test_icon_font_text_is_an_icon_not_text() -> None:
+    """Material Symbols draws glyphs as TEXT ligatures; contrast rules for
+    body text must not run on them."""
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "edit", "type": "TEXT", "style": {"fontFamily": "Material Symbols Rounded"},
+         "absoluteBoundingBox": _bbox(16, 100, 24, 24)},
+        {"id": "1:25", "name": "Label", "type": "TEXT", "style": {"fontFamily": "Inter"},
+         "absoluteBoundingBox": _bbox(48, 100, 200, 24)},
+    ])
+    els = _by_id(payload)
+    assert els["edit"].role == "icon"
+    assert els["label"].role == "text"
+
+
+def test_repeated_container_names_get_distinct_groups() -> None:
+    """Two `content` frames in different places are two groups."""
+    def row(i: int, y: float) -> dict[str, Any]:
+        return {"id": f"1:{i}", "name": "content", "type": "FRAME",
+                "absoluteBoundingBox": _bbox(16, y, 379, 56),
+                "children": [{"id": f"1:{i}0", "name": f"t{i}", "type": "TEXT",
+                              "absoluteBoundingBox": _bbox(32, y + 16, 100, 24)}]}
+
+    payload = _figma_nodes_payload("1:23", children=[row(1, 100), row(2, 700)])
+    els = _by_id(payload)
+    assert els["t1"].group == "content"
+    assert els["t2"].group == "content_2"
+
+
+def test_filled_or_stroked_container_marks_children_enclosed() -> None:
+    fill = [{"type": "SOLID", "color": {"r": 1, "g": 1, "b": 1, "a": 1}}]
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Card", "type": "FRAME", "fills": fill, "absoluteBoundingBox": _bbox(16, 100, 379, 120),
+         "children": [{"id": "1:25", "name": "a", "type": "TEXT", "absoluteBoundingBox": _bbox(32, 116, 100, 24)}]},
+        {"id": "1:26", "name": "Outlined", "type": "FRAME", "strokeWeight": 1,
+         "strokes": [{"type": "SOLID", "color": {"r": 0, "g": 0, "b": 0, "a": 1}}],
+         "absoluteBoundingBox": _bbox(16, 240, 379, 120),
+         "children": [{"id": "1:27", "name": "b", "type": "TEXT", "absoluteBoundingBox": _bbox(32, 256, 100, 24)}]},
+        {"id": "1:28", "name": "Plain", "type": "FRAME", "absoluteBoundingBox": _bbox(16, 380, 379, 120),
+         "children": [{"id": "1:29", "name": "c", "type": "TEXT", "absoluteBoundingBox": _bbox(32, 396, 100, 24)}]},
+    ])
+    els = _by_id(payload)
+    assert els["a"].enclosed and els["b"].enclosed
+    assert not els["c"].enclosed
+    assert els["a"].to_dict()["enclosed"] is True
+    assert "enclosed" not in els["c"].to_dict()
+
+
+@pytest.mark.parametrize("width,unit", [(402, "pt"), (390, "pt"), (375, "pt"), (411, "dp"), (360, "dp")])
+def test_unit_inferred_from_frame_width(width: float, unit: str) -> None:
+    payload = _figma_nodes_payload("1:23", frame_w=width)
+    assert _parse_node_layout_payload(payload, "1:23").unit == unit
+
+
+def test_unit_override_wins() -> None:
+    payload = _figma_nodes_payload("1:23", frame_w=402)
+    assert _parse_node_layout_payload(payload, "1:23", unit="dp").unit == "dp"
+
+
+def test_text_nodes_carry_their_visible_characters() -> None:
+    """Layer `100_2` reads "Total": content checks need the string, not the name."""
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "100", "type": "TEXT", "characters": "Total",
+         "absoluteBoundingBox": _bbox(32, 336, 33, 16)},
+        {"id": "1:25", "name": "Box", "type": "RECTANGLE", "absoluteBoundingBox": _bbox(0, 0, 10, 10)},
+    ])
+    els = _by_id(payload)
+    assert els["100"].text == "Total"
+    assert els["100"].to_dict()["text"] == "Total"
+    assert els["box"].text is None
+    assert "text" not in els["box"].to_dict()

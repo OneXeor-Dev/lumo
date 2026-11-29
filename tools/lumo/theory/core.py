@@ -37,6 +37,12 @@ MIN_TAP_TARGET_PT = 44.0
 # scope. Beyond this, decision time grows enough that visual hierarchy or
 # grouping is required. 5 is Material's bottom-nav cap; we flag from 6.
 HICK_EQUAL_WEIGHT_CEILING = 5
+# Roles that compete as one decision (buttons, tabs, nav items). List rows
+# and inputs are scanned top to bottom, not chosen among — a 6-row
+# settings list is not a Hick overload.
+HICK_CHOICE_ROLES = frozenset({
+    "primary_action", "secondary_action", "nav_item", "tab", "icon_button",
+})
 
 # Top corners on a phone are the hardest area to reach with one hand
 # regardless of grip size. We flag primary actions that fall there.
@@ -82,6 +88,10 @@ class Element:
     # set, the Fitts undersized-target check uses these instead of w/h.
     hit_w: float | None = None
     hit_h: float | None = None
+    # Group sits inside a visible container (fill / stroke). Gestalt
+    # common region: the edge separates it from neighbours, so the
+    # proximity check skips it.
+    enclosed: bool = False
 
     @property
     def cx(self) -> float:
@@ -164,10 +174,6 @@ class ReportSummary:
 # ============================================================================
 # Helpers
 # ============================================================================
-
-
-def _distance(a: Element, b: Element) -> float:
-    return math.hypot(a.cx - b.cx, a.cy - b.cy)
 
 
 def _fitts_index_of_difficulty(distance: float, target_smaller_side: float) -> float:
@@ -333,7 +339,7 @@ def _check_hick(layout: Layout) -> list[Finding]:
     """
     groups: dict[str, list[Element]] = {}
     for el in layout.elements:
-        if el.group and el.is_interactive() and el.weight == "equal":
+        if el.group and el.role in HICK_CHOICE_ROLES and el.weight == "equal":
             groups.setdefault(el.group, []).append(el)
 
     findings: list[Finding] = []
@@ -387,6 +393,24 @@ def _bbox_contains(outer: tuple[float, float, float, float],
             and outer[3] + tol >= inner[3])
 
 
+def _edge_gap(a: Element, b: Element) -> float:
+    """Shortest distance between the two bounding boxes (0 when they touch
+    or overlap). Proximity is perceived between edges, not centres."""
+    dx = max(0.0, max(a.x, b.x) - min(a.x + a.w, b.x + b.w))
+    dy = max(0.0, max(a.y, b.y) - min(a.y + a.h, b.y + b.h))
+    return math.hypot(dx, dy)
+
+
+def _largest_internal_gap(members: list[Element]) -> float:
+    """Largest nearest-neighbour edge gap inside a group: the widest gap a
+    member has to its closest group mate. A group reads as one when this
+    gap is smaller than the gap to any other group."""
+    return max(
+        min(_edge_gap(a, b) for b in members if b is not a)
+        for a in members
+    )
+
+
 def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
     """For each pair of groups, the smallest distance between groups must be
     larger than the largest distance within either group. Otherwise the user
@@ -402,7 +426,9 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
     """
     groups: dict[str, list[Element]] = {}
     for el in layout.elements:
-        if el.group:
+        # Enclosed groups are separated by their container edge (common
+        # region), not by spacing.
+        if el.group and not el.enclosed:
             groups.setdefault(el.group, []).append(el)
 
     findings: list[Finding] = []
@@ -414,7 +440,7 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
     for i, g1 in enumerate(group_keys):
         members1 = groups[g1]
         bbox1 = bboxes[g1]
-        max_intra = max(_distance(a, b) for a in members1 for b in members1 if a.id != b.id)
+        max_intra = _largest_internal_gap(members1)
         for g2 in group_keys[i + 1 :]:
             members2 = groups[g2]
             bbox2 = bboxes[g2]
@@ -424,7 +450,11 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
             # every level of a Scaffold > Column > Card hierarchy.
             if _bbox_contains(bbox1, bbox2) or _bbox_contains(bbox2, bbox1):
                 continue
-            min_inter = min(_distance(a, b) for a in members1 for b in members2)
+            min_inter = min(_edge_gap(a, b) for a in members1 for b in members2)
+            # Touching / overlapping groups are layered composition (a
+            # label on an image, a knob on a slider track), not spacing.
+            if min_inter == 0:
+                continue
             if min_inter <= max_intra:
                 findings.append(
                     Finding(
@@ -434,9 +464,9 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
                         elements=tuple(m.id for m in members1 + members2),
                         message=(
                             f"Groups '{g1}' and '{g2}' fail Gestalt proximity: "
-                            f"the closest elements between groups "
-                            f"({min_inter:.0f}{layout.screen.unit}) are closer "
-                            f"than the farthest elements within group '{g1}' "
+                            f"the gap between the groups "
+                            f"({min_inter:.0f}{layout.screen.unit}) is not larger "
+                            f"than the largest gap inside group '{g1}' "
                             f"({max_intra:.0f}{layout.screen.unit}). "
                             f"The eye will read them as one group."
                         ),
@@ -535,10 +565,10 @@ def _check_color_contrast(layout: Layout) -> list[Finding]:
     misses unreadable text — and unreadable text is the most common
     actionable a11y defect a designer can fix.
 
-    Severity ladder:
-      - high   — fails WCAG AA (the bar most teams hold themselves to).
-      - medium — passes AA but fails AAA (acceptable, but tighter is
-                 better for primary content).
+    Reports WCAG AA failures only (high). AAA is an enhanced level, not a
+    defect bar: dogfood on a real design system flagged every
+    secondary grey (5.1:1) as a finding. Use `lumo-wcag check --level AAA`
+    when a team targets AAA explicitly.
     """
     findings: list[Finding] = []
     for el in layout.elements:
@@ -551,24 +581,17 @@ def _check_color_contrast(layout: Layout) -> list[Finding]:
         # threshold. This is the honesty rule: when unsure, apply the
         # tighter rule rather than under-report.
         aa = check_pair(el.fg, el.bg, "AA", "normal")
-        aaa = check_pair(el.fg, el.bg, "AAA", "normal")
         if aa.passes:
-            if aaa.passes:
-                continue  # all good
-            severity: Severity = "medium"
-            reason = "AAA"
-        else:
-            severity = "high"
-            reason = "AA"
+            continue
         findings.append(Finding(
             check="fitts_color_contrast",
-            severity=severity,
+            severity="high",
             confidence=layout.source,
             elements=(el.id,),
             message=(
                 f"Text element '{el.id}' has {aa.ratio:.2f}:1 contrast "
-                f"between {el.fg} on {el.bg} — fails WCAG {reason} "
-                f"(needs ≥4.5:1 for AA / ≥7.0:1 for AAA)."
+                f"between {el.fg} on {el.bg} — fails WCAG AA "
+                f"(needs ≥4.5:1)."
             ),
             recommendation=(
                 "Darken the foreground, lighten the background, or run "
@@ -576,17 +599,26 @@ def _check_color_contrast(layout: Layout) -> list[Finding]:
                 f"'{el.fg}' --bg '{el.bg}'` for an auto-correction that "
                 "preserves hue and chroma (OKLCH-based)."
             ),
-            metric={"ratio": aa.ratio, "required": 4.5 if reason == "AA" else 7.0},
+            metric={"ratio": aa.ratio, "required": 4.5},
         ))
     return findings
 
 
-def check_layout(layout: Layout) -> ReportSummary:
+def check_layout(layout: Layout, *, gestalt: bool = False) -> ReportSummary:
+    """Run every theory check on one layout.
+
+    `gestalt` is opt-in (0.2.3). Proximity needs the groups the designer
+    intends; Figma layer groups are structure, not perception (two
+    min/max labels at opposite slider ends share one layer group). On a
+    real design every remaining proximity finding was false, so it
+    runs only when the caller vouches for the `group` fields.
+    """
     findings: list[Finding] = []
     findings.extend(_check_tap_target(layout))
     findings.extend(_check_fitts(layout))
     findings.extend(_check_hick(layout))
-    findings.extend(_check_gestalt_proximity(layout))
+    if gestalt:
+        findings.extend(_check_gestalt_proximity(layout))
     findings.extend(_check_reach(layout))
     findings.extend(_check_color_contrast(layout))
 

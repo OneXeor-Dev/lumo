@@ -31,7 +31,7 @@ the user supplied.
 
 Anthropic ships new model versions; behaviour shifts.
 
-- Pin default model id explicitly (`claude-haiku-4-5-20251001`), not
+- Pin default model id explicitly (`claude-haiku-5-5`), not
   alias like `haiku-latest`.
 - Every finding records the model id used.
 - Nightly live test against golden cases catches regressions.

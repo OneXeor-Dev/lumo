@@ -277,6 +277,14 @@ class Element:
     # honesty rule as elsewhere (never invent a number we don't have).
     fg: str | None = None
     bg: str | None = None
+    # True when the element's group is drawn inside a visible container
+    # (solid fill or stroke). Gestalt common region: the container edge
+    # separates the group, so proximity alone does not decide grouping.
+    enclosed: bool = False
+    # Visible text of a text element (Figma `characters`). Layer names are
+    # often copied between components (`100_2` on a label that reads
+    # "Total"); checks that compare content need the real string.
+    text: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {"id": self.id, "role": self.role, "source": self.source}
@@ -298,6 +306,10 @@ class Element:
             out["fg"] = self.fg
         if self.bg is not None:
             out["bg"] = self.bg
+        if self.enclosed:
+            out["enclosed"] = True
+        if self.text is not None:
+            out["text"] = self.text
         return out
 
 

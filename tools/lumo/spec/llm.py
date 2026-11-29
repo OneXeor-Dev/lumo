@@ -1,7 +1,7 @@
 """LLM call layer for lumo-spec.
 
-Single stateless message, temperature=0, structured output via Anthropic
-tool-use. See docs/design/spec-check/02-algorithm.md.
+Single stateless message, structured output via a strict Anthropic
+tool. See docs/design/spec-check/02-algorithm.md.
 
 Replay shim
 -----------
@@ -22,13 +22,16 @@ from typing import Any, Protocol, cast
 
 from lumo.spec.models import CONFIDENCES, FINDING_IDS, SEVERITIES
 
-DEFAULT_MODEL = "claude-haiku-4-5-20251001"
+DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 4096
 
-# Tool-use schema. tool_choice forces this single tool, which forces valid JSON
-# and eliminates the "model wrapped JSON in prose" failure mode.
+# Tool-use schema. `strict: true` guarantees schema-valid input; the system
+# prompt tells the model to always call it. Forced `tool_choice` and
+# `temperature` are not used: current models reject both (400), and SDK 2.x
+# removed `temperature`. A reply without the tool call raises LLMError.
 EMIT_FINDINGS_TOOL: dict[str, Any] = {
     "name": "emit_findings",
+    "strict": True,
     "description": "Emit zero or more spec-vs-layout findings. Emit an empty "
     "list when the layout satisfies the spec.",
     "input_schema": {
@@ -168,7 +171,7 @@ class AnthropicCaller:
 
     def __init__(self, base_url: str | None = None) -> None:
         try:
-            import anthropic  # type: ignore[import-not-found]
+            import anthropic  # type: ignore[import-not-found,unused-ignore]
         except ModuleNotFoundError as exc:  # pragma: no cover
             raise LLMError(
                 "the 'anthropic' package is required for live spec checks "
@@ -195,10 +198,8 @@ class AnthropicCaller:
         resp = self._client.messages.create(
             model=model,
             max_tokens=MAX_TOKENS,
-            temperature=0,
             system=cast("Any", system),
             tools=cast("Any", [EMIT_FINDINGS_TOOL]),
-            tool_choice=cast("Any", {"type": "tool", "name": "emit_findings"}),
             messages=[{"role": "user", "content": user}],
         )
         findings = _extract_tool_input(resp)

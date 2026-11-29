@@ -22,7 +22,7 @@ The pipeline from CLI invocation to emitted findings.
      - System: task description, honesty rules, output schema (prompt-cached)
      - User:   spec text wrapped in <spec>...</spec> + layout JSON pretty-printed
      - Tool/structured-output: enforce JSON shape via tool use
-8. Call LLM (temperature=0, default Haiku 4.5).
+8. Call LLM (default Haiku 5.5).
 9. Parse + validate response against finding schema.
      - On invalid JSON: re-call once.
      - On second failure: exit 2.
@@ -38,7 +38,9 @@ The pipeline from CLI invocation to emitted findings.
 ## LLM call shape
 
 - **Single message, no conversation.** Spec checks are stateless.
-- **`temperature=0`** for reproducibility. Tests rely on this.
+- **No sampling parameters.** Current models reject `temperature` /
+  `top_p` / `top_k` (400) and SDK 2.x removed them. Reproducibility in
+  tests comes from replay cassettes, not from sampling settings.
 - **Prompt caching on the system prompt.** The system message
   (task description + honesty rules + output schema) is fixed across
   all invocations, so it's a cache candidate. Anthropic native cache
@@ -50,12 +52,14 @@ The pipeline from CLI invocation to emitted findings.
   tools = [{
       "name": "emit_findings",
       "description": "Emit zero or more spec-vs-layout findings.",
+      "strict": True,
       "input_schema": {<finding schema, see 03-outputs.md>}
   }]
-  tool_choice = {"type": "tool", "name": "emit_findings"}
   ```
-  Forces valid JSON. Eliminates regex parsing and "the model returned
-  markdown around the JSON" failure mode.
+  `strict: true` guarantees schema-valid input. Forced `tool_choice`
+  returns 400 on current models, so the system prompt tells the model to
+  always call the tool, and a reply without the call raises an error.
+  No regex parsing, no "markdown around the JSON" failure mode.
 
 ---
 

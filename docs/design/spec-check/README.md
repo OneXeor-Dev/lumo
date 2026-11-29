@@ -50,9 +50,9 @@ We declare these BEFORE the goals so scope creep has nowhere to hide.
    (verbatim spec quote, validated as substring of the spec text).
 4. **Same finding shape as the rest of Lumo** — drops into existing
    tooling, MCP wrappers, annotated PNG output.
-5. **Deterministic-enough for tests**: `temperature=0`, structured
-   tool-use output, fixture-based replay testing.
-6. **Cheap by default**: Haiku 4.5, prompt caching where supported.
+5. **Deterministic-enough for tests**: strict tool-use output,
+   fixture-based replay testing.
+6. **Cheap by default**: Haiku 5.5, prompt caching where supported.
 7. **Works offline for Markdown** — OSS contributors test without
    an Atlassian instance.
 
@@ -70,8 +70,8 @@ We declare these BEFORE the goals so scope creep has nowhere to hide.
    fabrication, a known LLM failure mode.
 4. The LLM never authors new requirements. "The spec doesn't mention
    dark mode; layout should support it" is a forbidden finding.
-5. `temperature=0` for reproducibility. Tests use replay fixtures,
-   not live network.
+5. Tests use replay fixtures, not live network. No sampling
+   parameters (current models reject them).
 6. Spec text length is hard-capped (32k chars in v1). Cap exceeded →
    fail fast. **No silent truncation, ever.**
 7. Every finding records the exact model id used. Model drift is
@@ -131,7 +131,7 @@ lumo-spec check --layout screen.json --url '<atlassian-url>'   # auto-infer sour
 ... --severity-floor medium               # drop low-severity
 
 # LLM overrides
-... --model claude-haiku-4-5-20251001
+... --model claude-haiku-5-5
 ... --base-url <anthropic-compatible-url>
 ```
 

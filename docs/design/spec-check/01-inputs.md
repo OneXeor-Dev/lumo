@@ -39,7 +39,7 @@ lumo-spec check --layout screen.json \
 ... --severity-floor medium                  # drop low-severity findings
 
 # LLM overrides
-... --model claude-haiku-4-5-20251001
+... --model claude-haiku-5-5
 ... --base-url <anthropic-compatible-url>
 ```
 
@@ -68,7 +68,7 @@ in Phase 3 if real users ask.
 |---|---|
 | `LUMO_ANTHROPIC_API_KEY` | Required. Falls back to `ANTHROPIC_API_KEY`. |
 | `LUMO_ANTHROPIC_BASE_URL` | Optional. Anthropic-compatible proxy URL (LiteLLM, Bedrock, self-hosted gateway). |
-| `LUMO_LLM_MODEL` | Optional. Default: `claude-haiku-4-5-20251001`. |
+| `LUMO_LLM_MODEL` | Optional. Default: `claude-haiku-5-5`. |
 | `LUMO_JIRA_BASE_URL` | Required for Jira. e.g. `https://acme.atlassian.net`. |
 | `LUMO_JIRA_EMAIL` | Required for Jira. |
 | `LUMO_JIRA_TOKEN` | Required for Jira. Atlassian API token. |

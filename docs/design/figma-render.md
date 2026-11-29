@@ -156,15 +156,25 @@ Response shape (truncated to the parts we use):
 global coordinate space. For Lumo's per-screen layout, we subtract
 the frame's `x/y` from every child so the root frame sits at `(0, 0)`.
 
-**Role heuristic** (name-based, applied in order; lowercase exact-
-prefix match):
-1. `btn_*` or `*Button*` or type=`INSTANCE` + name contains `button` → `primary_action`
-2. `nav_*` or frame ancestor name matches `bottom nav|tab bar` → `nav_item`
-3. `icon_*` or type=`VECTOR` with square aspect ratio → `icon`
-4. `input_*` or `*field*` → `input`
-5. type=`TEXT` → `text`
-6. type=`RECTANGLE`/`VECTOR` → `image`
-7. otherwise → `decorative` (matches existing layout schema enum)
+**Role heuristic** (applied in order on the lowercased layer name and,
+for instances, the main component set name):
+1. type=`TEXT` → `icon` when set in an icon font (Material Symbols /
+   Icons), else `text`
+2. `tab` as a word, `tab_bar`, `bottom_nav`, `nav_*` → `nav_item`
+3. `list item` / `cell` → `list_item`
+4. INSTANCE with button / btn / cta / fab / chip / switch / toggle /
+   checkbox / radio / link in its names, or a frame named `btn_*` /
+   `button*`, shorter side ≥32dp → `primary_action`
+5. `input_*` or `*field*` → `input`
+6. `icon_*` or type=`VECTOR` with square aspect ratio → `icon`
+7. type=`RECTANGLE`/`VECTOR` → `image`
+8. otherwise → `decorative` (matches existing layout schema enum)
+
+0.2.3 (dogfood on a design-system Figma file, 15 frames): being an
+INSTANCE no longer makes a layer a button; layers inside a tap target are
+not targets; each container is its own group (`_2` suffix on repeated
+names); `enclosed` marks children of filled / stroked containers; TEXT
+elements carry `text`; `screen.unit` is inferred (`pt` for iPhone widths).
 
 This is deliberately simple — the user can override by renaming layers
 to match the convention. Document explicitly in SKILL.md.

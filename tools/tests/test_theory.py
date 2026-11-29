@@ -204,6 +204,25 @@ def test_hick_not_triggered_when_one_is_primary() -> None:
     assert not any(f.check == "hick_overload" for f in report.findings)
 
 
+def test_hick_ignores_list_rows() -> None:
+    # A 6-row settings list is scanned, not chosen among.
+    rows = [
+        Element(id=f"row{i}", role="list_item", x=24, y=100 + i * 56, w=354, h=56, group="settings")
+        for i in range(6)
+    ]
+    report = check_layout(_layout(rows))
+    assert not any(f.check == "hick_overload" for f in report.findings)
+
+
+def test_hick_still_counts_buttons_in_one_group() -> None:
+    buttons = [
+        Element(id=f"b{i}", role="primary_action", x=24, y=100 + i * 60, w=354, h=48, group="actions")
+        for i in range(6)
+    ]
+    report = check_layout(_layout(buttons))
+    assert [f.metric["n"] for f in report.findings if f.check == "hick_overload"] == [6]
+
+
 # ============================================================================
 # Check 3 — Gestalt proximity
 # ============================================================================
@@ -217,10 +236,10 @@ def test_gestalt_proximity_violation_when_groups_overlap_in_space() -> None:
         Element(id="a1", role="text", x=24, y=100, w=80, h=20, group="A"),
         Element(id="a2", role="text", x=24, y=300, w=80, h=20, group="A"),
         # Group B placed very close to a2 — closer than a1 is to a2
-        Element(id="b1", role="text", x=24, y=320, w=80, h=20, group="B"),
+        Element(id="b1", role="text", x=24, y=330, w=80, h=20, group="B"),
         Element(id="b2", role="text", x=24, y=360, w=80, h=20, group="B"),
     ]
-    report = check_layout(_layout(elements))
+    report = check_layout(_layout(elements), gestalt=True)
     gestalt = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert gestalt, "Expected gestalt_proximity_violation for overlapping groups"
 
@@ -232,8 +251,60 @@ def test_gestalt_proximity_ok_when_groups_clearly_separated() -> None:
         Element(id="b1", role="text", x=24, y=500, w=80, h=20, group="B"),
         Element(id="b2", role="text", x=24, y=540, w=80, h=20, group="B"),
     ]
-    report = check_layout(_layout(elements))
+    report = check_layout(_layout(elements), gestalt=True)
     assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
+
+
+def test_gestalt_uses_largest_internal_gap_not_group_diameter() -> None:
+    # A list of 5 rows 8dp apart spans ~300dp; the next group sits 24dp
+    # below. Rows read as one group (internal gap 8 < 24): no finding.
+    # The old centre-diameter metric (≈280dp) flagged this.
+    rows = [
+        Element(id=f"r{i}", role="text", x=24, y=100 + i * 64, w=354, h=56, group="list")
+        for i in range(5)
+    ]
+    footer = [
+        Element(id="f1", role="text", x=24, y=100 + 5 * 64 + 16, w=354, h=20, group="footer"),
+        Element(id="f2", role="text", x=24, y=100 + 5 * 64 + 44, w=354, h=20, group="footer"),
+    ]
+    report = check_layout(_layout(rows + footer), gestalt=True)
+    assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
+
+
+def test_gestalt_skips_enclosed_groups() -> None:
+    # Two cards 8dp apart, each with a 40dp internal gap: proximity alone
+    # would merge them, but each card has a visible container (common
+    # region), so the edge separates them.
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="card", enclosed=True),
+        Element(id="a2", role="text", x=24, y=160, w=300, h=20, group="card", enclosed=True),
+        Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="card_2", enclosed=True),
+        Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="card_2", enclosed=True),
+    ]
+    report = check_layout(_layout(elements), gestalt=True)
+    assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
+
+
+def test_gestalt_same_layout_without_region_is_flagged() -> None:
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+        Element(id="a2", role="text", x=24, y=160, w=300, h=20, group="A"),
+        Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="B"),
+        Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="B"),
+    ]
+    report = check_layout(_layout(elements), gestalt=True)
+    gestalt = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
+    assert len(gestalt) == 1
+    assert gestalt[0].metric == {"min_inter": 8.0, "max_intra": 40.0}
+
+
+def test_layout_json_enclosed_flag_is_parsed() -> None:
+    layout = _layout_from_dict({
+        "screen": {"width": 411, "height": 891, "unit": "dp"},
+        "elements": [{"id": "a", "role": "text", "x": 0, "y": 0, "w": 10, "h": 10,
+                      "group": "card", "enclosed": True}],
+    })
+    assert layout.elements[0].enclosed is True
 
 
 # ============================================================================
@@ -308,7 +379,7 @@ def test_well_designed_screen_yields_no_findings() -> None:
         # Primary CTA in safe spot
         Element(id="cta",     role="primary_action", x=24, y=720, w=363, h=56, weight="primary"),
     ]
-    report = check_layout(_layout(elements))
+    report = check_layout(_layout(elements), gestalt=True)
     assert report.findings == (), (
         "Well-designed screen should produce no findings, got: "
         f"{[f.check for f in report.findings]}"
@@ -328,7 +399,7 @@ def test_gestalt_skips_nested_container_pairs() -> None:
         Element(id="inner_a", role="list_item",  x=16, y=16, w=368, h=120, group="card"),
         Element(id="inner_b", role="list_item",  x=16, y=16, w=368, h=120, group="card"),
     ]
-    report = check_layout(_layout(elements))
+    report = check_layout(_layout(elements), gestalt=True)
     proximity_findings = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert proximity_findings == [], (
         "Nested container pair should be skipped, got: "
@@ -354,7 +425,7 @@ def test_gestalt_still_fires_on_true_sibling_groups_too_close() -> None:
         Element(id="right_a", role="decorative", x=20, y=0,   w=10, h=10, group="right"),
         Element(id="right_b", role="decorative", x=20, y=400, w=10, h=10, group="right"),
     ]
-    report = check_layout(_layout(elements))
+    report = check_layout(_layout(elements), gestalt=True)
     proximity_findings = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert len(proximity_findings) >= 1, (
         "Genuine sibling-group proximity violation should still fire"
@@ -382,10 +453,10 @@ def test_contrast_check_fires_high_when_text_fails_aa() -> None:
     assert contrast[0].metric["required"] == 4.5
 
 
-def test_contrast_check_fires_medium_when_text_passes_aa_but_fails_aaa() -> None:
-    # #595959 on #FFFFFF ≈ 7.0:1 — passes AA, sits right at AAA boundary.
-    # Use a slightly lighter grey to ensure we land between thresholds.
-    # #6E6E6E on #FFFFFF ≈ 5.0:1 — passes AA (≥4.5), fails AAA (<7.0).
+def test_contrast_check_silent_when_text_passes_aa_but_fails_aaa() -> None:
+    # #6E6E6E on #FFFFFF ≈ 5.1:1 — passes AA (≥4.5), fails AAA (<7.0).
+    # AAA is an enhanced level, not a defect bar: a real design
+    # system's secondary grey must not produce a finding.
     layout = _layout([
         Element(
             id="caption", role="text", x=24, y=200, w=300, h=20,
@@ -393,10 +464,7 @@ def test_contrast_check_fires_medium_when_text_passes_aa_but_fails_aaa() -> None
         ),
     ])
     report = check_layout(layout)
-    contrast = [f for f in report.findings if f.check == "fitts_color_contrast"]
-    assert len(contrast) == 1
-    assert contrast[0].severity == "medium"
-    assert contrast[0].metric["required"] == 7.0
+    assert not any(f.check == "fitts_color_contrast" for f in report.findings)
 
 
 def test_contrast_check_silent_when_text_passes_aaa() -> None:
@@ -483,3 +551,25 @@ def test_fixture_confirm_screen_with_iconbutton_produces_expected_findings() -> 
     silent_ids = {"back_arrow_material_iconbutton", "confirm_button"}
     triggered = {f.elements[0] for f in report.findings} & silent_ids
     assert not triggered, f"Expected silence on {silent_ids}, got findings for {triggered}"
+
+
+def test_gestalt_is_opt_in() -> None:
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+        Element(id="a2", role="text", x=24, y=160, w=300, h=20, group="A"),
+        Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="B"),
+        Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="B"),
+    ]
+    assert not any(f.check == "gestalt_proximity_violation" for f in check_layout(_layout(elements)).findings)
+
+
+def test_gestalt_skips_touching_groups() -> None:
+    # Label layered on an image: gap 0 is composition, not spacing.
+    elements = [
+        Element(id="t1", role="text", x=24, y=100, w=80, h=20, group="text"),
+        Element(id="t2", role="text", x=24, y=140, w=80, h=20, group="text"),
+        Element(id="p1", role="image", x=104, y=100, w=200, h=200, group="pic"),
+        Element(id="p2", role="image", x=104, y=310, w=200, h=20, group="pic"),
+    ]
+    report = check_layout(_layout(elements), gestalt=True)
+    assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)

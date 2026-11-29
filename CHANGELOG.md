@@ -9,6 +9,33 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Design dogfood fixes (0.2.3).** `lumo-figma render` + `lumo-theory`
+  on 15 frames of a design-system Figma file produced 457 findings
+  and none were real defects. Each cause is fixed with a regression test;
+  the same frames now give 4 "verify the touch container" findings.
+  - Render: an INSTANCE is a tap target only with an interactive keyword
+    in its layer or main component (set) name; layers inside a target are
+    not targets (one button was counted three times); `list item` / `cell`
+    → `list_item`; icon-font TEXT (Material Symbols) → `icon`.
+  - Render: each container is its own group (repeated names get `_2`,
+    `_3` instead of merging across the screen); new `enclosed` flag for
+    children of filled / stroked containers; TEXT elements carry `text`
+    (visible characters — layer names are often copied); `screen.unit`
+    inferred as `pt` for iPhone frame widths, `--unit` overrides.
+  - Theory: contrast reports WCAG AA failures only (AAA-only was every
+    secondary grey); Hick counts buttons / tabs / nav items, not list
+    rows; Gestalt compares edge gaps (largest internal gap vs gap to the
+    next group), skips enclosed and touching groups, and is opt-in
+    (`--gestalt`, MCP `gestalt=true`) because layer groups are not the
+    intended visual groups.
+  - MCP `lumo_theory_check` now uses the CLI parser: `fg` / `bg`,
+    `hit_w` / `hit_h` and `enclosed` used to be dropped, so contrast never
+    ran through MCP.
+- **`lumo-spec` works with current models and SDKs.** No `temperature`
+  (removed in `anthropic` 2.x, rejected by current models) and no forced
+  `tool_choice` (400 on current models): the tool is `strict` and the
+  prompt requires the call. Default model `claude-haiku-5-5`.
+
 - **`lumo-spec` — Phase 1 (Markdown source + LLM round-trip).** First
   step toward the 0.3.0 spec-vs-design check (design:
   `docs/design/spec-check/`). Answers *"does the layout satisfy the
@@ -68,6 +95,8 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`mcp` pinned to `<2`.** `mcp` 2.x renamed `FastMCP`; a fresh
+  install of 0.2.2 pulls 2.x and `lumo-mcp` fails to import.
 - **SKILL.md → Touch targets section** clarified: the 48dp / 44pt
   minimum is for the *touch container*, not the visible glyph.
   Previous wording conflated the two and could be read as flagging

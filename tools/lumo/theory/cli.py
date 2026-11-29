@@ -73,6 +73,7 @@ def _layout_from_dict(data: dict[str, Any]) -> Layout:
                 bg=e.get("bg"),
                 hit_w=float(e["hit_w"]) if e.get("hit_w") is not None else None,
                 hit_h=float(e["hit_h"]) if e.get("hit_h") is not None else None,
+                enclosed=bool(e.get("enclosed", False)),
             )
         )
     return Layout(
@@ -144,8 +145,16 @@ def main(argv: list[str] | None = None) -> int:
             "Override the screen unit before checks. `android` forces dp + "
             "48dp Material tap target; `ios` forces pt + 44pt Apple HIG. "
             "Without this flag we trust the layout JSON's `screen.unit` "
-            "field. Useful when rendering a Figma frame (which defaults to "
-            "dp regardless of platform) and you want to apply HIG instead."
+            "field (lumo-figma render sets pt for iPhone frame widths)."
+        ),
+    )
+    check.add_argument(
+        "--gestalt",
+        action="store_true",
+        help=(
+            "Also run the Gestalt proximity check. Off by default: it needs "
+            "`group` fields that match the intended visual groups; Figma "
+            "layer groups often do not."
         ),
     )
 
@@ -153,11 +162,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "check":
         if args.from_dir:
-            return _run_from_dir(args.from_dir, json_output=args.json, platform=args.platform)
+            return _run_from_dir(
+                args.from_dir, json_output=args.json, platform=args.platform, gestalt=args.gestalt,
+            )
         layout = _load_layout(args.layout)
         if args.platform:
             layout = _override_platform(layout, args.platform)
-        report = check_layout(layout)
+        report = check_layout(layout, gestalt=args.gestalt)
         if args.json:
             _print_json(report)
         else:
@@ -180,7 +191,9 @@ def _override_platform(layout: Layout, platform: str) -> Layout:
     return Layout(screen=new_screen, elements=layout.elements, source=layout.source)
 
 
-def _run_from_dir(dir_path: str, *, json_output: bool, platform: str | None = None) -> int:
+def _run_from_dir(
+    dir_path: str, *, json_output: bool, platform: str | None = None, gestalt: bool = False,
+) -> int:
     """Run theory_check against every layout JSON in a directory.
 
     Returns 0 if no file had findings, 1 if any file did, 2 if the
@@ -205,7 +218,7 @@ def _run_from_dir(dir_path: str, *, json_output: bool, platform: str | None = No
             continue
         if platform:
             layout = _override_platform(layout, platform)
-        report = check_layout(layout)
+        report = check_layout(layout, gestalt=gestalt)
         if json_output:
             aggregated.append({
                 "file": f.name,

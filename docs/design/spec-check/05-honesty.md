@@ -50,7 +50,7 @@ Designers and PMs author specs; Lumo audits.
 
 ## 5. Model id in output
 
-Every finding records the exact model id used (`claude-haiku-4-5-20251001`,
+Every finding records the exact model id used (`claude-haiku-5-5`,
 not a tag like `haiku-latest`). Downstream consumers can filter by
 model version and re-run after upgrades. Critical for catching
 regressions when Anthropic ships a new model.

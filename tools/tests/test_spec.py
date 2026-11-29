@@ -342,11 +342,11 @@ def test_tool_schema_enum_is_locked() -> None:
 
 def test_json_envelope_shape() -> None:
     caller = FakeCaller([GOOD_FINDING])
-    report = run_check(spec=_doc(), layout=LAYOUT, caller=caller, model="claude-haiku-4-5-20251001")
+    report = run_check(spec=_doc(), layout=LAYOUT, caller=caller, model="claude-haiku-5-5")
     d = to_json_dict(report)
     assert d["tool"] == "lumo-spec"
     assert d["source"] == "llm-derived"  # honesty rule 1
-    assert d["model"] == "claude-haiku-4-5-20251001"
+    assert d["model"] == "claude-haiku-5-5"
     assert d["spec"]["fetched_at"].endswith("Z")
     assert d["summary"]["total"] == 1
     assert d["summary"]["by_severity"]["medium"] == 1

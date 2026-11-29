@@ -15,7 +15,7 @@ fields: `confidence` and `evidence`.
 {
   "tool": "lumo-spec",
   "source": "llm-derived",
-  "model": "claude-haiku-4-5-20251001",
+  "model": "claude-haiku-5-5",
   "spec": {
     "source_type": "jira",
     "source_id": "APP-1234",
@@ -118,7 +118,7 @@ CI scripts use this to distinguish "needs designer attention" from
 
 ```
 SPEC vs LAYOUT — APP-1234 vs screen.json
-Model: claude-haiku-4-5-20251001  ·  Spec chars: 4,821  ·  Layout elements: 27
+Model: claude-haiku-5-5  ·  Spec chars: 4,821  ·  Layout elements: 27
 
 FOUND  3 findings (1 high, 2 medium, 0 low)
 
