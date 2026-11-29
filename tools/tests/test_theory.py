@@ -388,7 +388,7 @@ def test_well_designed_screen_yields_no_findings() -> None:
 
 def test_gestalt_skips_nested_container_pairs() -> None:
     """0.2.1: nested containers (outer fully containing inner) must NOT
-    trigger gestalt_proximity_violation. Real production dogfood revealed
+    trigger gestalt_proximity_violation. Real-world dogfood revealed
     207 false positives from Scaffold > Column > Card hierarchies. The
     eye reads them as nesting, not as competing peers."""
     elements = [

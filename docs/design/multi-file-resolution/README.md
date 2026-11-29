@@ -10,7 +10,7 @@
 
 `lumo-render` (shipped in `0.1.x`) statically evaluates one Compose
 `.kt` or SwiftUI `.swift` file and produces measured-like `(x, y, w, h)`
-coordinates. Real-world dogfood on 18 sample screens from sample screens topped out at **28.6% coverage**.
+coordinates. On typical app screens it topped out at **28.6% coverage**.
 The dominant gap: **app-specific custom composables / views defined in
 other files** — `SettingsBlockView`, `OtpTimerSection`, `Header`,
 `Banner`, etc. The evaluator only reads ONE file, so every reference
@@ -31,7 +31,7 @@ We declare these BEFORE the goals so scope creep has nowhere to hide.
 
 1. **No library composables.** We do not resolve composables that live
    in Maven artefacts, CocoaPods, or SPM packages. The app /
-   library boundary is exactly where Phase 0.2 stops. Phase 0.3 may
+   shared-library boundary is exactly where Phase 0.2 stops. Phase 0.3 may
    add `--include-deps` if real users ask.
 2. **No runtime evaluation.** No `./gradlew`, no `xcodebuild`, no
    `kotlinc` invocation. Everything stays in the tree-sitter parser.

@@ -282,7 +282,7 @@ class Element:
     # separates the group, so proximity alone does not decide grouping.
     enclosed: bool = False
     # Visible text of a text element (Figma `characters`). Layer names are
-    # often copied between components (`100_2` on a label that reads
+    # often copied between components (`price_2` on a label that reads
     # "Total"); checks that compare content need the real string.
     text: str | None = None
 

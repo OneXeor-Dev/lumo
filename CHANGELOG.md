@@ -169,10 +169,9 @@ unreadable text. 0.2.2 closes that loop.
 
 - **Dogfood delta on a calculator frame (`--platform android`):**
     - HIGH: 5 → **12** (+7 new `fitts_color_contrast` findings).
-      A brand green `#2E7D32` on white renders at 3.43:1 — fails
-      WCAG AA across all 5 amount labels (`300`, `30`, `d`,
-      `text_4`, `label_text`). Two CTA labels at `#FFFFFF` on
-      `#E65100` (brand orange) also fail AA.
+      A brand green on white at 3.43:1 fails WCAG AA across all 5
+      amount labels. Two white CTA labels on a brand orange also
+      fail AA.
     - MEDIUM: 137 → **140** (+3 AAA-fails for `descr*` / `initial`).
     - Total: 142 → 152.
 
@@ -183,8 +182,8 @@ unreadable text. 0.2.2 closes that loop.
 ## [0.2.1] — 2026-05-22
 
 Dogfood-driven patch on 0.2.0. Ran `lumo-figma render` + `lumo-theory
-check` on a real design (a calculator screen,
-node a calculator frame) and surfaced three signal-quality problems:
+check` on a real calculator design and
+surfaced three signal-quality problems:
 
 1. **Role heuristic over-classified `button*` layer names** — 5 of 7
    HIGH findings on the dogfood frame were false positives where the
@@ -254,12 +253,12 @@ shipping that as a first-class subcommand.
   group's bbox fully contains the other's (with 0.5dp tolerance),
   they're treated as a nesting hierarchy, not as competing peers.
   Real-world dogfood reduction: 207 → 137 MEDIUM findings on the
-  calculator frame, all the removed ones being Scaffold → Card →
+  dogfood frame, all the removed ones being Scaffold → Card →
   Section nesting artefacts.
 
 ### Notes
 
-- **Dogfood delta on a calculator frame:**
+- **Dogfood delta on the calculator frame:**
     - HIGH (Fitts): 7 → **5** (-29%). Removed: 3 false-positive
       "button*" decorations at 16/24/24dp. Surviving: 2 real bugs
       (value_field at 44dp on Android), 1 borderline (32dp wrapper).
@@ -344,8 +343,8 @@ layout JSON, no LLM-guessed coordinates, no snapshot test required.
 - **Multi-file AST resolution slipped to 0.3.0.** It was the original
   0.2.0 plan; design at
   `docs/design/multi-file-resolution/` is unchanged. `lumo-figma render`
-  shipped first because (a) it's smaller, (b) it solves a real production
-  use case (design audit) the team can run today, (c) it makes Lumo
+  shipped first because (a) it's smaller, (b) it solves a real
+  use case (design audit) teams can run today, (c) it makes Lumo
   useful WITHOUT code, broadening the audience.
 
 ### Notes
@@ -635,7 +634,9 @@ measured > ast-resolved > code-estimated > description-estimated
 ## [0.0.9] — 2026-05-18
 
 A precision + ergonomics pass on `lumo-source` and `lumo-audit` after
-dogfooding 0.0.8 against large mobile codebases. Findings dropped from ~1.6k to ~287 on the largest repo and from ~1.6k to ~11 on a component library — the rest was either scratch
+dogfooding 0.0.8 against large mobile codebases. Findings dropped
+from ~1.6k to ~287 on the largest app repo and from ~1.6k to ~11 on a
+shared component library — the rest was either scratch
 trees outside the codebase or the design system's own token declarations.
 Wall time on the largest repo went from ~8s to ~2s.
 
@@ -645,7 +646,7 @@ Wall time on the largest repo went from ~8s to ~2s.
   `.cursor/`, `.vscode/`, `.fleet/`, `.zed/` are added to `DEFAULT_SKIP_DIRS`
   alongside the existing `build/`, `node_modules/`, `Pods/` etc.
   Mobile monorepos commonly carry vendored AI tooling and worktree copies
-  under `.claude/worktrees/` — these inflated one large app scan from ~1.2k to
+  under `.claude/worktrees/` — these inflated one app repo scan from ~1.2k to
   ~16k files and produced thousands of duplicate findings. Out-of-the-box
   scans now hit only hand-written code.
 - **`hardcoded_color` no longer flags the design system's own palette.**
@@ -684,8 +685,8 @@ Wall time on the largest repo went from ~8s to ~2s.
   line, capped at 120 chars.
 - **Audit walker is ~4× faster on large monorepos.** Replaced
   `path.rglob("*")` + post-filter with `os.walk` + in-place
-  `dirnames` pruning, so skipped trees are never descended into. The largest repo
-  wall time on a warm cache: 8.2s → 2.18s. A 1979-file repo: 2.75s.
+  `dirnames` pruning, so skipped trees are never descended into. The
+  largest repo on a warm cache: 8.2s → 2.18s; a 1979-file repo: 2.75s.
   Smaller repos finish in well under a second.
 
 ### Notes

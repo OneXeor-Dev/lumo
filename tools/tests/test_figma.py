@@ -887,12 +887,12 @@ def _by_id(payload: dict[str, Any], node_id: str = "1:23", **kw: Any) -> dict[st
 def test_instance_without_interactive_keyword_is_not_a_target() -> None:
     """In a design-system file titles and backgrounds are instances too."""
     payload = _figma_nodes_payload("1:23", children=[
-        {"id": "1:24", "name": "Title", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 60, 321, 41)},
-        {"id": "1:25", "name": "Sheet header", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 400, 411, 36)},
+        {"id": "1:24", "name": "Title", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 60, 320, 40)},
+        {"id": "1:25", "name": "Header", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 400, 411, 36)},
     ])
     els = _by_id(payload)
     assert els["title"].role == "decorative"
-    assert els["sheet_header"].role == "decorative"
+    assert els["header"].role == "decorative"
 
 
 def test_component_set_name_marks_variant_instance_as_button() -> None:
@@ -909,21 +909,21 @@ def test_component_set_name_marks_variant_instance_as_button() -> None:
 def test_layers_inside_a_target_are_not_separate_targets() -> None:
     """One 44pt button = one target, not three (container, bg, glyph)."""
     payload = _figma_nodes_payload("1:23", frame_w=402, children=[
-        {"id": "1:24", "name": "Button Group 1", "type": "INSTANCE", "absoluteBoundingBox": _bbox(342, 62, 44, 44),
+        {"id": "1:24", "name": "Close Button", "type": "INSTANCE", "absoluteBoundingBox": _bbox(340, 60, 44, 44),
          "children": [
-             {"id": "1:25", "name": "BG", "type": "INSTANCE", "absoluteBoundingBox": _bbox(342, 62, 44, 44),
+             {"id": "1:25", "name": "Surface", "type": "INSTANCE", "absoluteBoundingBox": _bbox(340, 60, 44, 44),
               "children": [
-                  {"id": "1:26", "name": "Symbol 1", "type": "INSTANCE", "absoluteBoundingBox": _bbox(346, 66, 36, 36)},
+                  {"id": "1:26", "name": "Glyph", "type": "INSTANCE", "absoluteBoundingBox": _bbox(344, 64, 36, 36)},
               ]},
          ]},
     ])
     els = _by_id(payload)
-    assert [e.id for e in els.values() if e.role == "primary_action"] == ["button_group_1"]
+    assert [e.id for e in els.values() if e.role == "primary_action"] == ["close_button"]
 
 
 def test_list_item_instance_is_list_item() -> None:
     payload = _figma_nodes_payload("1:23", children=[
-        {"id": "1:24", "name": "Settings List Item", "type": "INSTANCE", "absoluteBoundingBox": _bbox(28, 200, 346, 44)},
+        {"id": "1:24", "name": "Settings List Item", "type": "INSTANCE", "absoluteBoundingBox": _bbox(24, 200, 360, 44)},
     ])
     assert _by_id(payload)["settings_list_item"].role == "list_item"
 
@@ -997,14 +997,14 @@ def test_unit_override_wins() -> None:
 
 
 def test_text_nodes_carry_their_visible_characters() -> None:
-    """Layer `100_2` reads "Total": content checks need the string, not the name."""
+    """Layer `price` reads "Total": content checks need the string, not the name."""
     payload = _figma_nodes_payload("1:23", children=[
-        {"id": "1:24", "name": "100", "type": "TEXT", "characters": "Total",
+        {"id": "1:24", "name": "price", "type": "TEXT", "characters": "Total",
          "absoluteBoundingBox": _bbox(32, 336, 33, 16)},
         {"id": "1:25", "name": "Box", "type": "RECTANGLE", "absoluteBoundingBox": _bbox(0, 0, 10, 10)},
     ])
     els = _by_id(payload)
-    assert els["100"].text == "Total"
-    assert els["100"].to_dict()["text"] == "Total"
+    assert els["price"].text == "Total"
+    assert els["price"].to_dict()["text"] == "Total"
     assert els["box"].text is None
     assert "text" not in els["box"].to_dict()
