@@ -277,6 +277,18 @@ class Element:
     # honesty rule as elsewhere (never invent a number we don't have).
     fg: str | None = None
     bg: str | None = None
+    # Layer container the element sits in (lumo-figma render). Structure,
+    # not a perceived group: Hick reads it as the choice scope; Gestalt
+    # proximity only reads `group`, which a renderer must not guess.
+    container: str | None = None
+    # Visible text of a text element (Figma `characters`). Layer names are
+    # often copied between components (`price_2` on a label that reads
+    # "Total"); checks that compare content need the real string.
+    text: str | None = None
+    # Text size and weight (Figma `style.fontSize` / `fontWeight`). Decide
+    # WCAG large text (>=24, or >=18.66 at weight >=700) for contrast.
+    font_size: float | None = None
+    font_weight: float | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {"id": self.id, "role": self.role, "source": self.source}
@@ -298,6 +310,14 @@ class Element:
             out["fg"] = self.fg
         if self.bg is not None:
             out["bg"] = self.bg
+        if self.container is not None:
+            out["container"] = self.container
+        if self.text is not None:
+            out["text"] = self.text
+        if self.font_size is not None:
+            out["font_size"] = self.font_size
+        if self.font_weight is not None:
+            out["font_weight"] = self.font_weight
         return out
 
 

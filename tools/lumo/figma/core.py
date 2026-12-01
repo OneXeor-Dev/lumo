@@ -672,9 +672,10 @@ _FIGMA_RENDERABLE_TYPES = frozenset({
     "LINE", "TEXT", "BOOLEAN_OPERATION", "STAMP", "SLICE",
 })
 
-# Container types whose name should be propagated as `group` to
-# descendant elements. The root frame's name is NOT used as group —
-# it's the screen, not a sub-group.
+# Container types whose name is propagated as `container` to descendant
+# elements. The root frame's name is NOT used — it's the screen. Figma
+# layer structure is never emitted as `group`: layers are how a designer
+# organised the file, not what the eye groups (Gestalt reads `group`).
 _FIGMA_GROUP_TYPES = frozenset({
     "FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "SECTION",
 })
@@ -725,28 +726,33 @@ def _sanitise_id(name: str, fallback: str) -> str:
     return slug or fallback
 
 
-def _figma_role(node: Mapping[str, Any], name_lower: str) -> str:
-    """Best-effort role heuristic from node type + name. Documented in
+# Keywords that mark a layer / component as something the user taps.
+# Matched on the layer name AND the main component (set) name, lowercased
+# with spaces and slashes turned into `_`.
+_FIGMA_BUTTON_RE = re.compile(r"button|btn|cta|switch|toggle|checkbox|radio|(^|_)(fab|chip|link)")
+_FIGMA_LIST_ITEM_RE = re.compile(r"list_?item|(^|_)cell(_|\d|$)")
+# Item names only: `tab_bar` / `nav_bar` / `bottom_nav` are containers.
+_FIGMA_TAB_RE = re.compile(r"(^|_)tab(?!_?bar)(_|\d|$)|(^|_)nav_(?!bar)")
+# Icon fonts draw glyphs as TEXT nodes (Material Symbols ligatures).
+_FIGMA_ICON_FONT_RE = re.compile(r"symbols|icons|awesome", re.IGNORECASE)
+
+_INTERACTIVE_ROLES = frozenset({"primary_action", "list_item", "nav_item", "input"})
+
+
+def _figma_role(node: Mapping[str, Any], name_lower: str, component_name: str = "") -> str:
+    """Best-effort role heuristic from node type + names. Documented in
     docs/design/figma-render.md §"Role heuristic".
 
     Order matters — first match wins. Users override by renaming layers.
 
-    0.2.1 tightening: the previous heuristic flagged any layer containing
-    "button" in its name as `primary_action`. Dogfood on the production
-    calculator (Figma node a calculator frame) showed 5 false-positive Fitts
-    findings: `button_3` (16dp decorative icon), `buttons` (32dp group
-    container), `flutterbutton_2` (32dp Flutter wrapper). These are not
-    tap targets — the layer naming is just convention, not semantics.
+    0.2.3: being an INSTANCE is no longer enough to be a button. In a
+    design-system file almost every layer is an instance (titles,
+    backgrounds, sheet headers), and dogfood on a design-system file flagged
+    them all as undersized tap targets. A tap target now needs an
+    interactive keyword in its layer name or its main component name.
 
-    New rules for `primary_action`:
-      - Must be an INSTANCE (real component), OR
-      - Name has an exact `btn_*` prefix (not loose substring), AND
-      - Shorter side ≥ 32dp (anything smaller is decorative — even a
-        platform's minimum tap target is 44pt iOS / 48dp Android).
-
-    The 32dp gate is deliberately permissive: it eliminates the obvious
-    false positives (16dp decoration) without silencing the borderline
-    44dp case the dogfood revealed as a real Android-vs-HIG bug.
+    `primary_action` keeps the 0.2.1 32dp gate: anything smaller is
+    decoration (`button_3` 16dp icon), even with a button-like name.
     """
     ntype = node.get("type", "")
     bbox = node.get("absoluteBoundingBox") or {}
@@ -754,31 +760,50 @@ def _figma_role(node: Mapping[str, Any], name_lower: str) -> str:
         float(bbox.get("width") or 0.0),
         float(bbox.get("height") or 0.0),
     )
+    names = f"{name_lower} {component_name}"
 
-    # primary_action — tightened. Must look like a real button by EITHER
-    # being a component instance OR using the strict btn_ prefix.
+    if ntype == "TEXT":
+        family = str((node.get("style") or {}).get("fontFamily") or "")
+        return "icon" if _FIGMA_ICON_FONT_RE.search(family) else "text"
+    if _FIGMA_TAB_RE.search(names):
+        return "nav_item"
+    if _FIGMA_LIST_ITEM_RE.search(names):
+        return "list_item"
+    # Loose keyword match only on component instances; a plain FRAME
+    # needs the strict `btn_` / `button` prefix (0.2.1: `flutterbutton_2`
+    # wrapper frames are not tap targets).
     looks_like_button = (
-        ntype == "INSTANCE"
-        or name_lower.startswith("btn_")
-        or name_lower == "button"
-        or name_lower.startswith("button_")
+        bool(_FIGMA_BUTTON_RE.search(names)) if ntype == "INSTANCE"
+        else name_lower.startswith(("btn_", "button_")) or name_lower == "button"
     )
     if looks_like_button and short_side >= 32.0:
         return "primary_action"
-
-    if name_lower.startswith("nav_") or "tab_bar" in name_lower or "bottom_nav" in name_lower:
-        return "nav_item"
+    if name_lower.startswith("input_") or "field" in names:
+        return "input"
     if name_lower.startswith("icon_") or (
         ntype == "VECTOR" and _is_square(node)
     ):
         return "icon"
-    if name_lower.startswith("input_") or "field" in name_lower or "textfield" in name_lower:
-        return "input"
-    if ntype == "TEXT":
-        return "text"
     if ntype in ("RECTANGLE", "VECTOR", "ELLIPSE", "REGULAR_POLYGON", "STAR"):
         return "image"
     return "decorative"
+
+
+def _style_number(node: Mapping[str, Any], key: str) -> float | None:
+    """A numeric TEXT style value (`fontSize`, `fontWeight`), or None."""
+    value = (node.get("style") or {}).get(key)
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def _component_name(node: Mapping[str, Any], components: Mapping[str, Any], component_sets: Mapping[str, Any]) -> str:
+    """Main component set name (or component name) of an INSTANCE,
+    normalised like layer names. Variant components are named by their
+    properties (`Type=Primary, Size=Medium`), so the set name carries
+    the meaning (`Button`)."""
+    comp = components.get(str(node.get("componentId") or "")) or {}
+    set_name = (component_sets.get(str(comp.get("componentSetId") or "")) or {}).get("name") or ""
+    name = str(set_name or comp.get("name") or "")
+    return name.lower().replace(" ", "_").replace("/", "_")
 
 
 def _is_square(node: Mapping[str, Any]) -> bool:
@@ -845,6 +870,8 @@ class _FigmaWalkStats:
 
 def _walk_figma_tree(
     root_node: Mapping[str, Any],
+    components: Mapping[str, Any] | None = None,
+    component_sets: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[Element, ...], dict[str, float], _FigmaWalkStats]:
     """Recursively walk a Figma node tree, return Lumo layout elements
     plus the root frame's (width, height) for `screen`.
@@ -872,6 +899,19 @@ def _walk_figma_tree(
 
     elements: list[Element] = []
     id_counter: dict[str, int] = {}
+    used_containers: set[str] = set()
+    comps = components or {}
+    comp_sets = component_sets or {}
+    role_cache: dict[int, str] = {}
+
+    def candidate_role(node: Mapping[str, Any]) -> str:
+        key = id(node)
+        if key not in role_cache:
+            ntype = node.get("type", "")
+            name_lower = (node.get("name") or "").strip().lower().replace(" ", "_").replace("/", "_")
+            component_name = _component_name(node, comps, comp_sets) if ntype == "INSTANCE" else ""
+            role_cache[key] = _figma_role(node, name_lower, component_name)
+        return role_cache[key]
     nodes_seen = 0
     skipped_invisible = 0
     skipped_no_bbox = 0
@@ -883,9 +923,10 @@ def _walk_figma_tree(
 
     def visit(
         node: Mapping[str, Any],
-        parent_group: str | None,
+        parent_container: str | None,
         depth: int,
         ancestor_bg: str | None,
+        in_target: bool = False,
     ) -> None:
         nonlocal nodes_seen, skipped_invisible, skipped_no_bbox, truncated
         if depth > _FIGMA_RENDER_MAX_DEPTH:
@@ -898,7 +939,6 @@ def _walk_figma_tree(
             return
         ntype = node.get("type", "")
         name = (node.get("name") or "").strip()
-        name_lower = name.lower().replace(" ", "_").replace("/", "_")
 
         # Pull this node's own solid fill. For text elements this is
         # the foreground colour; for container/shape elements it's the
@@ -909,13 +949,18 @@ def _walk_figma_tree(
         # Decide whether THIS node emits an element. The root frame
         # itself isn't emitted (it's the screen), only its descendants.
         is_root = depth == 0
+        role = "decorative" if is_root else candidate_role(node)
+        # Inside a tap target, layers (background, glyph, label, a nested
+        # wrapper component) are parts of that one target.
+        if in_target and role in _INTERACTIVE_ROLES:
+            role = "decorative"
+        is_target = role in _INTERACTIVE_ROLES
         if not is_root and ntype in _FIGMA_RENDERABLE_TYPES:
             bbox = node.get("absoluteBoundingBox")
             if bbox is None:
                 skipped_no_bbox += 1
                 # Even with no bbox, walk children — they may have their own.
             else:
-                role = _figma_role(node, name_lower)
                 fallback_id = f"{role}_{id_counter.get(role, 0) + 1}"
                 eid = _sanitise_id(name, fallback_id)
                 # Keep the counter regardless so collisions get _2, _3
@@ -945,23 +990,37 @@ def _walk_figma_tree(
                     w=float(bbox["width"]),
                     h=float(bbox["height"]),
                     source="ast-resolved",  # placeholder; overridden below
-                    group=parent_group,
+                    container=parent_container,
                     fg=fg_hex,
                     bg=bg_hex,
+                    text=node.get("characters") if ntype == "TEXT" else None,
+                    font_size=_style_number(node, "fontSize") if ntype == "TEXT" else None,
+                    font_weight=_style_number(node, "fontWeight") if ntype == "TEXT" else None,
                 ))
 
-        # Determine the group hint we pass to children.
+        # Container id passed to children. Layer names repeat (`icon`,
+        # `content`), so the same name in two places gets `_2`, `_3`.
+        child_container: str | None
         if ntype in _FIGMA_GROUP_TYPES and not is_root:
-            child_group = _sanitise_id(name, "") or parent_group
+            base = _sanitise_id(name, "")
+            if base:
+                child_container = base
+                n = 1
+                while child_container in used_containers:
+                    n += 1
+                    child_container = f"{base}_{n}"
+                used_containers.add(child_container)
+            else:
+                child_container = parent_container
         else:
-            child_group = parent_group
+            child_container = parent_container
 
         # Pass down the bg context. If this node has its own solid fill,
         # children see it as their ancestor_bg; otherwise inherit.
         child_bg = own_fill if own_fill is not None else ancestor_bg
 
         for child in node.get("children", []) or []:
-            visit(child, child_group, depth + 1, child_bg)
+            visit(child, child_container, depth + 1, child_bg, in_target or is_target)
 
     visit(root_node, None, depth=0, ancestor_bg=root_bg)
 
@@ -975,10 +1034,14 @@ def _walk_figma_tree(
             x=e.x, y=e.y, w=e.w, h=e.h,
             source="measured",
             group=e.group,
+            container=e.container,
             weight=e.weight,
             reason=e.reason,
             fg=e.fg,
             bg=e.bg,
+            text=e.text,
+            font_size=e.font_size,
+            font_weight=e.font_weight,
         )
         for e in elements
     )
@@ -999,6 +1062,7 @@ def fetch_node_layout(
     token: str | None = None,
     screen_width: float | None = None,
     screen_height: float | None = None,
+    unit: Literal["dp", "pt"] | None = None,
     http_client: httpx.Client | None = None,
 ) -> RenderReport:
     """Hit Figma's `/v1/files/{file_key}/nodes?ids={node_id}` endpoint
@@ -1009,6 +1073,10 @@ def fetch_node_layout(
     resolution (e.g. Figma frame is 1440px wide but you want to apply
     `lumo-theory check` at 411dp).
 
+    `unit` is `dp` unless given: a frame's width does not tell the
+    platform (393 and 320 are both iPhone and Android widths), so the
+    caller states it (`pt` applies the 44pt HIG tap target).
+
     Returns a `RenderReport` with `source: "measured"` on every element.
     """
     resolved_token = _resolve_token(token)
@@ -1018,6 +1086,7 @@ def fetch_node_layout(
         node_id,
         screen_width=screen_width,
         screen_height=screen_height,
+        unit=unit,
     )
 
 
@@ -1027,6 +1096,7 @@ def _parse_node_layout_payload(
     *,
     screen_width: float | None = None,
     screen_height: float | None = None,
+    unit: Literal["dp", "pt"] | None = None,
 ) -> RenderReport:
     """Pure transform from a Figma `/nodes` response to RenderReport.
 
@@ -1051,11 +1121,14 @@ def _parse_node_layout_payload(
             body=f"Figma node {node_id!r} has no 'document' field.",
         )
 
-    elements, screen_dims, _stats = _walk_figma_tree(document)
+    elements, screen_dims, _stats = _walk_figma_tree(
+        document, entry.get("components"), entry.get("componentSets"),
+    )
+    width = screen_width if screen_width is not None else screen_dims["width"]
     return RenderReport(
-        screen_width=screen_width if screen_width is not None else screen_dims["width"],
+        screen_width=width,
         screen_height=screen_height if screen_height is not None else screen_dims["height"],
-        unit="dp",  # Figma units map to dp/pt; we expose as dp for parity downstream
+        unit=unit or "dp",
         elements=elements,
     )
 

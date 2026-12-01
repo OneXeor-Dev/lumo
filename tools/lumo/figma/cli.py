@@ -306,6 +306,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Override the root frame height.",
     )
     render.add_argument(
+        "--unit",
+        choices=["dp", "pt"],
+        default=None,
+        help=(
+            "Layout unit (default dp). Pass pt for an iOS design: it decides the "
+            "tap-target minimum (44pt / 48dp). A frame width does not tell the platform."
+        ),
+    )
+    render.add_argument(
         "--json",
         action="store_true",
         help="Emit Lumo-schema layout JSON to stdout (default: human-readable text).",
@@ -423,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
                 node_id,
                 screen_width=args.screen_width,
                 screen_height=args.screen_height,
+                unit=args.unit,
             )
         except FigmaApiError as e:
             print(f"figma: {e}", file=sys.stderr)

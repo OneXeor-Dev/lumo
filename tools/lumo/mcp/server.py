@@ -53,7 +53,7 @@ from lumo.source.core import (
     check_compose,
     check_swiftui,
 )
-from lumo.theory.core import Element, Layout, Screen, check_layout
+from lumo.theory.core import check_layout, layout_from_dict
 from lumo.wcag.core import auto_correct, check_pair
 
 server = FastMCP("lumo")
@@ -155,30 +155,13 @@ def lumo_theory_check(layout: dict[str, Any]) -> dict[str, Any]:
         layout: Layout JSON with keys `screen` ({width, height, unit}),
                 `source` (one of measured | code-estimated |
                 description-estimated), and `elements` (list of element
-                dicts with id, role, x, y, w, h, optional group + weight).
+                dicts with id, role, x, y, w, h, optional group, weight,
+                fg, bg, hit_w, hit_h, container, font_size, font_weight).
 
     Returns:
         Dict with `source`, `counts_by_severity`, and `findings` list.
     """
-    screen = Screen(
-        width=float(layout["screen"]["width"]),
-        height=float(layout["screen"]["height"]),
-        unit=layout["screen"].get("unit", "dp"),
-    )
-    elements = tuple(
-        Element(
-            id=str(e["id"]),
-            role=e["role"],
-            x=float(e["x"]),
-            y=float(e["y"]),
-            w=float(e["w"]),
-            h=float(e["h"]),
-            group=e.get("group"),
-            weight=e.get("weight", "equal"),
-        )
-        for e in layout.get("elements", [])
-    )
-    parsed = Layout(screen=screen, elements=elements, source=layout.get("source", "description-estimated"))
+    parsed = layout_from_dict(layout)
     report = check_layout(parsed)
     return {
         "source": report.source,
@@ -221,29 +204,8 @@ def lumo_parity_diff(
         `counts_by_severity`, and `findings` list.
     """
 
-    def _to_layout(data: dict[str, Any]) -> Layout:
-        screen = Screen(
-            width=float(data["screen"]["width"]),
-            height=float(data["screen"]["height"]),
-            unit=data["screen"].get("unit", "dp"),
-        )
-        elements = tuple(
-            Element(
-                id=str(e["id"]),
-                role=e["role"],
-                x=float(e["x"]),
-                y=float(e["y"]),
-                w=float(e["w"]),
-                h=float(e["h"]),
-                group=e.get("group"),
-                weight=e.get("weight", "equal"),
-            )
-            for e in data.get("elements", [])
-        )
-        return Layout(screen=screen, elements=elements, source=data.get("source", "description-estimated"))
-
-    android_layout = _to_layout(android)
-    ios_layout = _to_layout(ios)
+    android_layout = layout_from_dict(android)
+    ios_layout = layout_from_dict(ios)
 
     ds_config = None
     if config is not None:
@@ -583,6 +545,7 @@ def lumo_figma_render(
     node_id: str,
     screen_width: float | None = None,
     screen_height: float | None = None,
+    unit: Literal["dp", "pt"] | None = None,
 ) -> dict[str, Any]:
     """Render a Figma frame to a Lumo layout JSON — `source: "measured"`.
 
@@ -600,11 +563,13 @@ def lumo_figma_render(
     findings on the resulting JSON.
 
     Element ids come from Figma layer names (sanitised — spaces and
-    punctuation become underscores). Role heuristics from layer-name
-    prefixes: `btn_*` → `primary_action`, `nav_*` → `nav_item`,
-    `icon_*` → `icon`, `input_*`/`*field*` → `input`; TEXT nodes →
-    `text`; RECTANGLE/VECTOR/ELLIPSE → `image`; otherwise `decorative`.
-    Users override by renaming layers.
+    punctuation become underscores). Roles come from keywords in the
+    layer name or the main component name: tab / nav → `nav_item`,
+    list item / cell → `list_item`, button / btn / cta / chip / switch /
+    link (≥32dp) → `primary_action`, `*field*` → `input`. TEXT nodes →
+    `text`, or `icon` when set in an icon font (Material Symbols).
+    Layers inside a tap target are parts of it, not targets. Each
+    element carries `container` (its parent layer frame), never `group`. Users override by renaming layers.
 
     Auth: reads `FIGMA_TOKEN` from the environment. Never accept the
     token via this argument — env-only convention shared with
@@ -625,6 +590,8 @@ def lumo_figma_render(
         screen_width: Optional clamp on the root frame width. Default:
                       use Figma's own frame width.
         screen_height: Optional clamp on the root frame height.
+        unit: `dp` (default) or `pt` for an iOS design — decides the
+              44pt / 48dp tap-target minimum.
 
     Returns:
         Dict matching the Lumo layout JSON schema — same shape as
@@ -636,6 +603,7 @@ def lumo_figma_render(
         node_id.replace("-", ":"),
         screen_width=screen_width,
         screen_height=screen_height,
+        unit=unit,
     )
     return report.to_dict()
 

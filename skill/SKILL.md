@@ -119,7 +119,7 @@ What this tool **does not** do:
 Command:
 
 ```bash
-lumo-theory check --layout path/to/layout.json [--json]
+lumo-theory check --layout path/to/layout.json [--json] [--platform android|ios]
 ```
 
 Layout JSON schema:
@@ -143,13 +143,31 @@ Layout JSON schema:
 - `role` ∈ `primary_action | secondary_action | nav_item | tab |
   list_item | input | icon_button | text | image | decorative`
 - `weight` ∈ `primary | secondary | equal` (default `equal`)
-- `group` is a free-form string used by Hick (equal-weight overload) and
-  Gestalt proximity.
+- `group` — the visual group the element belongs to, as the designer
+  intends it. Used by Gestalt proximity (largest gap inside the looser
+  group vs the gap between the groups, edge to edge) and by Hick
+  (equal-weight overload among buttons / tabs / nav items — list rows and
+  inputs are not counted). Only set it when you know the intended groups.
+- `container` (optional) — the structural container (e.g. the Figma frame
+  the layer sits in). Hick uses it as the choice scope when `group` is
+  absent; Gestalt never reads it.
+- `font_size` / `font_weight` (optional) — text size in dp/pt and numeric
+  weight. Decide WCAG large text (≥24, or ≥18.66 at weight ≥700).
 - `fg` / `bg` (optional, v0.2.2) — `#RRGGBB` hex colours. When both are
   present and `role == "text"`, the WCAG luminance contrast check fires
-  (`fitts_color_contrast`): high severity on AA fail (<4.5:1), medium
-  on AAA fail (<7.0:1). `lumo-figma render` populates these from solid
+  (`fitts_color_contrast`): high severity on AA fail — 4.5:1, or 3:1 for
+  large text; with unknown `font_size` only fails below 3:1 are reported.
+  AAA is an enhanced level, not a defect bar, so it is not reported — run
+  `lumo-wcag check --level AAA` when a team targets it. `lumo-figma
+  render` populates these from solid
   fills; gradients and image fills resolve to `None` (honesty rule).
+- `hit_w` / `hit_h` (optional) — touch container size when it is larger
+  than the visible bounds (e.g. a 24dp icon inside a Material 48dp
+  `IconButton`). Used by the tap-target check instead of `w` / `h`.
+  Without these, the check still runs against `w` / `h` but downgrades
+  the finding to medium severity worded as "verify the touch container
+  in code" — because from a Figma frame alone we cannot tell whether
+  the IconButton / Button wrapping is in place.
 - `source` reports honesty, ordered from most to least trustworthy:
     - `measured` — coordinates came from a real device or a
       snapshot-testing framework (Espresso, XCUITest, Compose
@@ -176,7 +194,7 @@ confidence. **Prefer `lumo-render` over hand-translation**: it produces
 `ast-resolved` output deterministically, so your follow-up
 `lumo-theory` / `lumo-parity` runs are stronger.
 
-Worked example — a deliberately bad screen:
+Worked example — a deliberately bad screen with an explicit hit area:
 
 ```bash
 $ lumo-theory check --layout examples/bad.json
@@ -185,15 +203,20 @@ FOUND  3 findings (2 high, 1 medium)
 
   1. [HIGH    ] fitts_undersized_target
      elements: close
-     Element 'close' is 32dp on its shorter side, below the minimum tap
-     target (48dp).
-     → Increase the touchable area to at least 48dp, either by growing
-     the element or by extending the hit area (Compose:
-     Modifier.minimumInteractiveComponentSize; SwiftUI: .contentShape;
-     UIKit: hitTest override).
+     Element 'close' has a touch container of 32dp on its shorter side,
+     below the minimum tap target (48dp).
+     → Increase the hit area to at least 48dp (Compose:
+     Modifier.minimumInteractiveComponentSize; SwiftUI: .contentShape
+     with padding; UIKit: hitTest override).
      metric: smaller_side=32.00, minimum=48.00
   ...
 ```
+
+If the layout JSON does NOT declare `hit_w`/`hit_h`, the same check
+runs at medium severity worded as "verify the touch container is ≥48dp"
+— Compose `IconButton` and SwiftUI `Button` already wrap their content
+in a compliant hit area by default, so a small visible glyph is not
+automatically a defect.
 
 Exit codes: `0` no findings, `1` findings reported.
 
@@ -827,13 +850,26 @@ What this tool does:
 - Layer names become element IDs (sanitised — spaces and slashes
   become underscores). Frame names become `group` hints. Role
   heuristics from name prefix:
-    - `btn_*` / `*Button*` / `INSTANCE` containing "btn" → `primary_action`
-    - `nav_*` / `bottom_nav` / `tab_bar` → `nav_item`
-    - `icon_*` / square `VECTOR` → `icon`
+    - TEXT in an icon font (Material Symbols / Icons) → `icon`; other
+      `TEXT` → `text` (carries `text`: the visible characters)
+    - `tab` word / `nav_*` → `nav_item` (`tab bar` / `nav bar` / `bottom nav` are containers)
+    - `list item` / `cell` → `list_item`
+    - INSTANCE whose layer or main component (set) name contains button /
+      btn / cta / fab / chip / switch / toggle / checkbox / radio / link,
+      or a frame named `btn_*` / `button*`, ≥32dp → `primary_action`.
+      Being an INSTANCE alone is not enough (titles and backgrounds are
+      instances too in a design-system file)
     - `input_*` / `*field*` → `input`
-    - `TEXT` node → `text`
+    - `icon_*` / square `VECTOR` → `icon`
     - `RECTANGLE` / `VECTOR` / `ELLIPSE` → `image`
     - otherwise → `decorative`
+  Layers inside a tap target (its background, glyph, label) are parts of
+  it, not targets of their own; `tab bar` / `nav bar` names are
+  containers, not items. Elements carry `container` (their frame, `_2` /
+  `_3` on repeated names), never `group`: layer structure is not visual
+  grouping. TEXT elements carry `text`, `font_size`, `font_weight`.
+  `screen.unit` is `dp` unless `--unit pt` is passed (a frame width does
+  not tell the platform).
 
 Honesty rule (locked):
 
@@ -948,7 +984,35 @@ keep them here until the tool exists.
 - iOS minimum tap target: **44 × 44 pt**. (Apple HIG, *Designing for iOS*.)
 - Android minimum tap target: **48 × 48 dp**. (Material Design *Accessibility*.)
 - Minimum gap between adjacent tap targets: **8 dp / 8 pt**.
-- Below-minimum icons must extend their hit area (Compose `Modifier.minimumInteractiveComponentSize()`, SwiftUI `.contentShape(Rectangle())` with padding, UIKit `hitTest` override).
+- **The 48dp / 44pt minimum applies to the *touch container*, not the visible glyph.** A 24dp pencil icon inside a 48dp `IconButton` is correct — the IconButton wraps its content in a 48dp invisible hit area by default. Same for SwiftUI `Button` (44pt) and UIKit `UIButton`. Only bare `Icon` / `Image` / `Text` used directly as tap targets need an explicit hit-area extension.
+- If the visible glyph is below the minimum and the touch container is unknown (e.g. you're auditing a Figma frame, not source code), **verify the wrapping in code** before reporting a fail. The `lumo-theory` check downgrades severity in this case and tells you it can't prove a defect from geometry alone.
+- To extend the hit area on bare elements: Compose `Modifier.minimumInteractiveComponentSize()`, SwiftUI `.contentShape(Rectangle())` with padding, UIKit `hitTest` override.
+- In the layout JSON: declare `hit_w` / `hit_h` on an element when the touch container is larger than the visible bounds. `lumo-theory` will use those for the tap-target check instead of `w` / `h`. Without `hit_w`/`hit_h`, the check still runs but issues a "verify in code" finding rather than a definite fail.
+
+### Optical alignment
+
+When pairing an icon with a label or another aligned element, geometric centring ≠ optical centring.
+
+- **Asymmetric, directional, or tilted icons** (pencil/edit, arrow, play, magnifier, send) have their visual centre offset from their bounding-box centre because the visual mass is not symmetric. Centring the glyph's bbox makes the *image* look offset.
+- **Rounded vs flat-edged shapes** require overshoot to look the same size — a circle of identical bbox height looks smaller than a square because it has less area near the edges.
+- **Cap-height vs bbox-height**: icons paired with text should align to the text's cap-height or x-height, not the bbox edges. SF Symbols and Material Symbols are pre-designed against typographic baselines for exactly this reason.
+
+References:
+- Apple HIG → *SF Symbols → Aligning symbols and text* — documents the optical-alignment grids.
+- Material Design → *Iconography → Optical adjustment* — publishes per-shape optical correction rules (square / circle / vertical-rect / horizontal-rect / complex).
+- Müller-Brockmann, *Grid Systems in Graphic Design* — the canonical text on optical vs geometric alignment.
+
+Why Lumo does not auto-check optical centring: it requires rasterising the icon and computing centre-of-mass on the alpha channel against the bbox, then comparing to the paired element's axis. The math is well-defined but the false-positive rate on a real codebase is high — every legitimately asymmetric icon (which is most of them) would trip the check without per-icon optical-grid metadata.
+
+### Icon + label tautology (inline rule)
+
+Two signals carrying one meaning is a polish failure. An `edit` icon paired with the label "Edit" is redundant: the icon already encodes the verb. When reviewing a screen, flag pairs where the label is the bare action verb the icon already says — in any locale — and recommend one of:
+
+1. **Icon only** — preferred when the icon is a well-known verb pictogram (edit, delete, share, search, back, close, add, settings). Plays well with optical alignment because there's nothing to align *to*.
+2. **Label only** — preferred when usage data shows the icon alone has low tap-through, or the verb is ambiguous in the target locale.
+3. **Both, with optical correction** — only when affordance reinforcement is genuinely needed (onboarding, low-frequency destructive actions). Be aware of the optical-alignment caveat above.
+
+This is a model-applied rule, not a `lumo-theory` check. Automated tautology detection would need a per-locale icon-label vocabulary that is expensive to maintain and produces low-severity findings; the model can apply this rule case-by-case from the SKILL.md guidance with better judgement than a substring match would give.
 
 ### Typography baseline
 

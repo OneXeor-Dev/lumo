@@ -30,54 +30,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from lumo.theory.core import Element, Layout, Screen, check_layout
+from lumo.theory.core import Layout, Screen, check_layout, layout_from_dict
 
 
 def _load_layout(source: str) -> Layout:
     raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
-    return _layout_from_dict(json.loads(raw))
-
-
-def _layout_from_dict(data: dict[str, Any]) -> Layout:
-    """Build a Layout from a parsed JSON payload.
-
-    Elements with `source == "ast-unresolved"` or any missing coordinate
-    are dropped silently — theory_check needs measured-or-resolved
-    geometry to run Fitts / Hick / Gestalt. They are NOT errors; they
-    are honest acknowledgement that `lumo-render` could not derive the
-    value statically. The dropped count is exposed via `report.source`
-    suffix downstream if needed.
-    """
-    screen = Screen(
-        width=float(data["screen"]["width"]),
-        height=float(data["screen"]["height"]),
-        unit=data["screen"].get("unit", "dp"),
-    )
-    elements_list: list[Element] = []
-    for e in data.get("elements", []):
-        if e.get("source") == "ast-unresolved":
-            continue
-        if any(e.get(k) is None for k in ("x", "y", "w", "h")):
-            continue
-        elements_list.append(
-            Element(
-                id=str(e["id"]),
-                role=e["role"],
-                x=float(e["x"]),
-                y=float(e["y"]),
-                w=float(e["w"]),
-                h=float(e["h"]),
-                group=e.get("group"),
-                weight=e.get("weight", "equal"),
-                fg=e.get("fg"),
-                bg=e.get("bg"),
-            )
-        )
-    return Layout(
-        screen=screen,
-        elements=tuple(elements_list),
-        source=data.get("source", "description-estimated"),
-    )
+    return layout_from_dict(json.loads(raw))
 
 
 def _print_human(report: Any) -> None:
@@ -142,8 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             "Override the screen unit before checks. `android` forces dp + "
             "48dp Material tap target; `ios` forces pt + 44pt Apple HIG. "
             "Without this flag we trust the layout JSON's `screen.unit` "
-            "field. Useful when rendering a Figma frame (which defaults to "
-            "dp regardless of platform) and you want to apply HIG instead."
+            "field."
         ),
     )
 
@@ -197,7 +154,7 @@ def _run_from_dir(dir_path: str, *, json_output: bool, platform: str | None = No
     for f in files:
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
-            layout = _layout_from_dict(data)
+            layout = layout_from_dict(data)
         except (KeyError, ValueError) as exc:
             print(f"SKIP  {f.name}: {exc}", file=sys.stderr)
             continue

@@ -6,9 +6,15 @@ Each test creates the minimum geometry to trigger or NOT trigger a check.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from lumo.theory.core import layout_from_dict
 from lumo.theory.core import Element, Layout, Screen, check_layout
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 # A Pixel 7-class viewport, dp.
@@ -43,8 +49,24 @@ def test_single_button_yields_no_fitts_or_hick() -> None:
 # ============================================================================
 
 
-def test_undersized_target_is_flagged() -> None:
-    # 32dp icon button is under Material's 48dp minimum.
+def test_tap_target_check_fires_for_single_interactive_element() -> None:
+    """Tap-target is independent of Fitts relative difficulty. A single
+    24dp icon button is still undersized even though Fitts (which needs
+    ≥2 targets for a median) does not fire."""
+    layout = _layout([
+        Element(id="lone_icon", role="icon_button", x=24, y=24, w=24, h=24),
+    ])
+    report = check_layout(layout)
+    undersized = [f for f in report.findings if f.check == "fitts_undersized_target"]
+    assert len(undersized) == 1
+    assert undersized[0].elements == ("lone_icon",)
+
+
+def test_undersized_visible_target_without_hit_area_is_medium() -> None:
+    # 32dp icon button, no hit_w/hit_h declared. We can't prove a defect
+    # from geometry alone (Compose IconButton wraps content in 48dp by
+    # default), so the finding fires at MEDIUM with "verify in code"
+    # wording.
     layout = _layout([
         Element(id="close", role="icon_button", x=370, y=20, w=32, h=32),
         Element(id="cta", role="primary_action", x=24, y=800, w=363, h=56, weight="primary"),
@@ -53,8 +75,44 @@ def test_undersized_target_is_flagged() -> None:
     undersized = [f for f in report.findings if f.check == "fitts_undersized_target"]
     assert len(undersized) == 1
     assert undersized[0].elements == ("close",)
+    assert undersized[0].severity == "medium"
+    assert "verify the touch container" in undersized[0].message.lower()
     assert undersized[0].metric["smaller_side"] == 32
     assert undersized[0].metric["minimum"] == 48
+
+
+def test_undersized_declared_hit_area_is_high() -> None:
+    # hit_w/hit_h explicitly declared under 48dp — definite fail, HIGH.
+    layout = _layout([
+        Element(
+            id="bare_icon", role="icon_button",
+            x=370, y=20, w=24, h=24,
+            hit_w=32, hit_h=32,
+        ),
+        Element(id="cta", role="primary_action", x=24, y=800, w=363, h=56, weight="primary"),
+    ])
+    report = check_layout(layout)
+    undersized = [f for f in report.findings if f.check == "fitts_undersized_target"]
+    assert len(undersized) == 1
+    assert undersized[0].severity == "high"
+    assert undersized[0].metric["smaller_side"] == 32
+
+
+def test_declared_hit_area_above_minimum_clears_small_visible_glyph() -> None:
+    # The Material IconButton pattern: 24dp visible glyph inside a 48dp
+    # invisible hit area. This is CORRECT and must not be flagged.
+    layout = _layout([
+        Element(
+            id="back_arrow", role="icon_button",
+            x=12, y=64, w=24, h=24,
+            hit_w=48, hit_h=48,
+        ),
+        Element(id="cta", role="primary_action", x=24, y=800, w=363, h=56, weight="primary"),
+    ])
+    report = check_layout(layout)
+    assert not any(f.check == "fitts_undersized_target" for f in report.findings), (
+        "24dp glyph inside 48dp hit area must not trigger fitts_undersized_target"
+    )
 
 
 def test_at_minimum_target_is_not_flagged() -> None:
@@ -64,6 +122,25 @@ def test_at_minimum_target_is_not_flagged() -> None:
     ])
     report = check_layout(layout)
     assert not any(f.check == "fitts_undersized_target" for f in report.findings)
+
+
+def test_hit_area_partially_declared_uses_visible_dim_for_missing_axis() -> None:
+    # hit_w declared (48), hit_h not (falls back to h=24). Smaller side is
+    # 24, still under minimum — should fire HIGH because the author DID
+    # declare intent for one axis.
+    layout = _layout([
+        Element(
+            id="thin_strip", role="icon_button",
+            x=12, y=64, w=24, h=24,
+            hit_w=48,  # hit_h omitted → falls back to h=24
+        ),
+        Element(id="cta", role="primary_action", x=24, y=800, w=363, h=56, weight="primary"),
+    ])
+    report = check_layout(layout)
+    undersized = [f for f in report.findings if f.check == "fitts_undersized_target"]
+    assert len(undersized) == 1
+    assert undersized[0].severity == "high"
+    assert undersized[0].metric["smaller_side"] == 24
 
 
 # ============================================================================
@@ -127,6 +204,25 @@ def test_hick_not_triggered_when_one_is_primary() -> None:
     assert not any(f.check == "hick_overload" for f in report.findings)
 
 
+def test_hick_ignores_list_rows() -> None:
+    # A 6-row settings list is scanned, not chosen among.
+    rows = [
+        Element(id=f"row{i}", role="list_item", x=24, y=100 + i * 56, w=354, h=56, group="settings")
+        for i in range(6)
+    ]
+    report = check_layout(_layout(rows))
+    assert not any(f.check == "hick_overload" for f in report.findings)
+
+
+def test_hick_still_counts_buttons_in_one_group() -> None:
+    buttons = [
+        Element(id=f"b{i}", role="primary_action", x=24, y=100 + i * 60, w=354, h=48, group="actions")
+        for i in range(6)
+    ]
+    report = check_layout(_layout(buttons))
+    assert [f.metric["n"] for f in report.findings if f.check == "hick_overload"] == [6]
+
+
 # ============================================================================
 # Check 3 — Gestalt proximity
 # ============================================================================
@@ -140,7 +236,7 @@ def test_gestalt_proximity_violation_when_groups_overlap_in_space() -> None:
         Element(id="a1", role="text", x=24, y=100, w=80, h=20, group="A"),
         Element(id="a2", role="text", x=24, y=300, w=80, h=20, group="A"),
         # Group B placed very close to a2 — closer than a1 is to a2
-        Element(id="b1", role="text", x=24, y=320, w=80, h=20, group="B"),
+        Element(id="b1", role="text", x=24, y=330, w=80, h=20, group="B"),
         Element(id="b2", role="text", x=24, y=360, w=80, h=20, group="B"),
     ]
     report = check_layout(_layout(elements))
@@ -157,6 +253,35 @@ def test_gestalt_proximity_ok_when_groups_clearly_separated() -> None:
     ]
     report = check_layout(_layout(elements))
     assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
+
+
+def test_gestalt_uses_largest_internal_gap_not_group_diameter() -> None:
+    # A list of 5 rows 8dp apart spans ~300dp; the next group sits 24dp
+    # below. Rows read as one group (internal gap 8 < 24): no finding.
+    # The old centre-diameter metric (≈280dp) flagged this.
+    rows = [
+        Element(id=f"r{i}", role="text", x=24, y=100 + i * 64, w=354, h=56, group="list")
+        for i in range(5)
+    ]
+    footer = [
+        Element(id="f1", role="text", x=24, y=100 + 5 * 64 + 16, w=354, h=20, group="footer"),
+        Element(id="f2", role="text", x=24, y=100 + 5 * 64 + 44, w=354, h=20, group="footer"),
+    ]
+    report = check_layout(_layout(rows + footer))
+    assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
+
+
+def test_gestalt_same_layout_without_region_is_flagged() -> None:
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+        Element(id="a2", role="text", x=24, y=160, w=300, h=20, group="A"),
+        Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="B"),
+        Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="B"),
+    ]
+    report = check_layout(_layout(elements))
+    gestalt = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
+    assert len(gestalt) == 1
+    assert gestalt[0].metric == {"min_inter": 8.0, "max_intra": 40.0}
 
 
 # ============================================================================
@@ -240,7 +365,7 @@ def test_well_designed_screen_yields_no_findings() -> None:
 
 def test_gestalt_skips_nested_container_pairs() -> None:
     """0.2.1: nested containers (outer fully containing inner) must NOT
-    trigger gestalt_proximity_violation. Real production dogfood revealed
+    trigger gestalt_proximity_violation. Real-world dogfood revealed
     207 false positives from Scaffold > Column > Card hierarchies. The
     eye reads them as nesting, not as competing peers."""
     elements = [
@@ -290,11 +415,11 @@ def test_gestalt_still_fires_on_true_sibling_groups_too_close() -> None:
 
 
 def test_contrast_check_fires_high_when_text_fails_aa() -> None:
-    # #888888 on #FFFFFF ≈ 3.5:1 — fails AA (needs 4.5:1).
+    # #888888 on #FFFFFF ≈ 3.5:1 — fails AA for 14dp text (needs 4.5:1).
     layout = _layout([
         Element(
             id="grey_label", role="text", x=24, y=200, w=300, h=20,
-            fg="#888888", bg="#FFFFFF",
+            fg="#888888", bg="#FFFFFF", font_size=14,
         ),
     ])
     report = check_layout(layout)
@@ -305,10 +430,10 @@ def test_contrast_check_fires_high_when_text_fails_aa() -> None:
     assert contrast[0].metric["required"] == 4.5
 
 
-def test_contrast_check_fires_medium_when_text_passes_aa_but_fails_aaa() -> None:
-    # #595959 on #FFFFFF ≈ 7.0:1 — passes AA, sits right at AAA boundary.
-    # Use a slightly lighter grey to ensure we land between thresholds.
-    # #6E6E6E on #FFFFFF ≈ 5.0:1 — passes AA (≥4.5), fails AAA (<7.0).
+def test_contrast_check_silent_when_text_passes_aa_but_fails_aaa() -> None:
+    # #6E6E6E on #FFFFFF ≈ 5.1:1 — passes AA (≥4.5), fails AAA (<7.0).
+    # AAA is an enhanced level, not a defect bar: a real design
+    # system's secondary grey must not produce a finding.
     layout = _layout([
         Element(
             id="caption", role="text", x=24, y=200, w=300, h=20,
@@ -316,10 +441,7 @@ def test_contrast_check_fires_medium_when_text_passes_aa_but_fails_aaa() -> None
         ),
     ])
     report = check_layout(layout)
-    contrast = [f for f in report.findings if f.check == "fitts_color_contrast"]
-    assert len(contrast) == 1
-    assert contrast[0].severity == "medium"
-    assert contrast[0].metric["required"] == 7.0
+    assert not any(f.check == "fitts_color_contrast" for f in report.findings)
 
 
 def test_contrast_check_silent_when_text_passes_aaa() -> None:
@@ -369,7 +491,7 @@ def test_contrast_finding_recommendation_mentions_lumo_wcag_fix() -> None:
     layout = _layout([
         Element(
             id="bad", role="text", x=24, y=200, w=300, h=20,
-            fg="#888888", bg="#FFFFFF",
+            fg="#888888", bg="#FFFFFF", font_size=14,
         ),
     ])
     report = check_layout(layout)
@@ -379,3 +501,99 @@ def test_contrast_finding_recommendation_mentions_lumo_wcag_fix() -> None:
     assert "lumo-wcag fix" in rec
     assert "#888888" in rec
     assert "#FFFFFF" in rec
+
+
+# ============================================================================
+# Fixture-driven smoke — confirmation screen with IconButton hit-area patterns
+# ============================================================================
+
+
+def test_fixture_confirm_screen_with_iconbutton_produces_expected_findings() -> None:
+    """End-to-end against the confirmation-screen fixture. Locks in:
+      - Material IconButton pattern (24dp glyph + 48dp hit area) is silent.
+      - Bare undersized icon without hit_w/hit_h fires MEDIUM "verify in code".
+      - Full-width primary CTA at the bottom is silent.
+    """
+    payload = json.loads((FIXTURES / "confirm_screen_with_iconbutton.json").read_text())
+    layout = layout_from_dict(payload)
+    report = check_layout(layout)
+
+    findings_by_check = {(f.check, f.elements[0]): f for f in report.findings}
+
+    assert ("fitts_undersized_target", "info_icon_bare_no_hit_area") in findings_by_check
+    info_finding = findings_by_check[("fitts_undersized_target", "info_icon_bare_no_hit_area")]
+    assert info_finding.severity == "medium"
+
+    # Material IconButton + primary CTA must not trigger anything.
+    silent_ids = {"back_arrow_material_iconbutton", "confirm_button"}
+    triggered = {f.elements[0] for f in report.findings} & silent_ids
+    assert not triggered, f"Expected silence on {silent_ids}, got findings for {triggered}"
+
+
+def test_gestalt_does_not_depend_on_group_order() -> None:
+    # Tight group A (gap 4) next to loose group B (gap 40), 12dp apart:
+    # B does not separate from A, whichever comes first.
+    a = [Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+         Element(id="a2", role="text", x=24, y=124, w=300, h=20, group="A")]
+    b = [Element(id="b1", role="text", x=24, y=156, w=300, h=20, group="B"),
+         Element(id="b2", role="text", x=24, y=216, w=300, h=20, group="B")]
+    for order in (a + b, b + a):
+        report = check_layout(_layout(order))
+        found = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
+        assert len(found) == 1 and found[0].metric["max_intra"] == 40.0
+
+
+def test_gestalt_flags_touching_groups() -> None:
+    # Gap 0 between groups is the strongest proximity failure.
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+        Element(id="a2", role="text", x=24, y=130, w=300, h=20, group="A"),
+        Element(id="b1", role="text", x=24, y=150, w=300, h=20, group="B"),
+        Element(id="b2", role="text", x=24, y=180, w=300, h=20, group="B"),
+    ]
+    found = [f for f in check_layout(_layout(elements)).findings if f.check == "gestalt_proximity_violation"]
+    assert len(found) == 1 and found[0].metric["min_inter"] == 0.0
+
+
+def test_hick_uses_container_when_group_is_absent() -> None:
+    tabs = [Element(id=f"t{i}", role="nav_item", x=i * 60, y=800, w=60, h=56, container="tab_bar") for i in range(6)]
+    assert [f.metric["n"] for f in check_layout(_layout(tabs)).findings if f.check == "hick_overload"] == [6]
+
+
+def test_gestalt_ignores_container() -> None:
+    # Structure is not perception: `container` never feeds proximity.
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, container="A"),
+        Element(id="a2", role="text", x=24, y=160, w=300, h=20, container="A"),
+        Element(id="b1", role="text", x=24, y=188, w=300, h=20, container="B"),
+        Element(id="b2", role="text", x=24, y=248, w=300, h=20, container="B"),
+    ]
+    assert not any(f.check == "gestalt_proximity_violation" for f in check_layout(_layout(elements)).findings)
+
+
+def test_contrast_large_text_uses_three_to_one() -> None:
+    # #949494 on white ≈ 3.03:1: fails normal text, passes large text.
+    big = Element(id="h", role="text", x=24, y=100, w=300, h=30, fg="#949494", bg="#FFFFFF", font_size=24)
+    bold = Element(id="b", role="text", x=24, y=140, w=300, h=24, fg="#949494", bg="#FFFFFF",
+                   font_size=19, font_weight=700)
+    small = Element(id="s", role="text", x=24, y=180, w=300, h=20, fg="#949494", bg="#FFFFFF", font_size=14)
+    flagged = [f.elements[0] for f in check_layout(_layout([big, bold, small])).findings
+               if f.check == "fitts_color_contrast"]
+    assert flagged == ["s"]
+
+
+def test_contrast_unknown_size_reports_only_fails_at_any_size() -> None:
+    between = Element(id="m", role="text", x=24, y=100, w=300, h=20, fg="#949494", bg="#FFFFFF")
+    clear_fail = Element(id="f", role="text", x=24, y=140, w=300, h=20, fg="#BBBBBB", bg="#FFFFFF")
+    found = [f for f in check_layout(_layout([between, clear_fail])).findings if f.check == "fitts_color_contrast"]
+    assert [f.elements[0] for f in found] == ["f"] and found[0].metric["required"] == 3.0
+
+
+def test_layout_json_font_and_container_fields_are_parsed() -> None:
+    layout = layout_from_dict({
+        "screen": {"width": 411, "height": 891, "unit": "dp"},
+        "elements": [{"id": "a", "role": "text", "x": 0, "y": 0, "w": 10, "h": 10,
+                      "container": "card", "font_size": 24, "font_weight": 700}],
+    })
+    e = layout.elements[0]
+    assert (e.container, e.font_size, e.font_weight) == ("card", 24.0, 700.0)

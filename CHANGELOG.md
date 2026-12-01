@@ -7,8 +7,103 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Design dogfood fixes (0.2.3).** `lumo-figma render` + `lumo-theory`
+  on 15 frames of a design-system Figma file produced 457 findings
+  and none were real defects. Each cause is fixed with a regression test;
+  the same frames (rendered with `--unit pt`) now give 4 "verify the
+  touch container" findings.
+  - Render: an INSTANCE is a tap target only with an interactive keyword
+    in its layer or main component (set) name; layers inside a target are
+    not targets (one button was counted three times); `tab bar` / `nav
+    bar` / `bottom nav` are containers, not items; `list item` / `cell` →
+    `list_item`; icon-font TEXT (Material Symbols) → `icon`.
+  - Render: Figma layer structure is no longer emitted as `group` (it is
+    how the file is organised, not what the eye groups); elements carry
+    `container` instead (unique per frame, `_2` / `_3` on repeated names).
+    TEXT elements carry `text`, `font_size`, `font_weight`. `screen.unit`
+    is `dp` unless `--unit` is given — a frame width does not tell the
+    platform.
+  - Theory: contrast reports WCAG AA failures only (AAA is not a defect
+    bar) and uses the text size (3:1 for large text); with unknown size
+    it reports only what fails at any size. Hick counts buttons / tabs /
+    nav items, not list rows, scoped by `group` or else `container`.
+    Gestalt compares edge gaps (largest internal gap of the looser group
+    vs the gap between groups) and reads only `group`.
+  - One layout parser for the theory and parity CLIs and both MCP tools:
+    MCP used to drop `fg` / `bg` and `hit_w` / `hit_h`, so contrast never
+    ran through MCP.
+- **`lumo-spec` works with current models and SDKs.** No `temperature`
+  (removed in `anthropic` 2.x, rejected by current models) and no forced
+  `tool_choice` (400 on current models): the tool is `strict` and the
+  prompt requires the call. Default model `claude-haiku-5-5`.
+
+- **`lumo-spec` — Phase 1 (Markdown source + LLM round-trip).** First
+  step toward the 0.3.0 spec-vs-design check (design:
+  `docs/design/spec-check/`). Answers *"does the layout satisfy the
+  product spec?"* — the gap between `lumo-theory` ("is it well-built?")
+  and `lumo-source` ("does code match the design tokens?"). This phase
+  ships the end-to-end pipeline against a local Markdown spec:
+
+  ```bash
+  lumo-spec check --layout screen.json --spec ./prd.md
+  lumo-spec check --layout screen.json --spec ./prd.md --json
+  ```
+
+  Honesty contract enforced in code, not just prompt:
+  - `source` is always `"llm-derived"` — never `measured`/`ast-resolved`.
+  - Every finding carries `confidence ∈ {high, medium, low}` and a
+    verbatim `evidence` quote. A post-LLM validator drops any finding
+    whose evidence is not a substring of the fetched spec (fabricated-
+    quote guard), with a stderr warning when it fires.
+  - Hard 32k-char spec cap (placeholder pending dogfood) — fails fast,
+    **never silent-truncates**.
+  - Structured output via a single forced `emit_findings` tool — locked
+    finding-id / severity / confidence enums, no free-form JSON parsing.
+  - `temperature=0`; system prompt marked `cache_control: ephemeral`.
+  - Exact model id recorded in every report.
+  - Record/replay shim (`lumo.spec.replay`) so the test suite runs with
+    no network and no API key; cassettes are version-controlled so model
+    drift shows as a visible diff.
+
+  Confluence (`--source confluence`), Jira (`--source jira`), URL
+  inference, and the MCP wrapper are parsed/stubbed but ship in Phases
+  2–5. `anthropic` is an optional extra (`pip install lumo-mobile[spec]`),
+  imported lazily — the core install stays lean and CI never needs it.
+
+- **`fitts_undersized_target` now distinguishes touch container from visible glyph.**
+  Element schema gains optional `hit_w` / `hit_h` fields. When declared,
+  the tap-target check uses the hit area instead of `w` / `h`. When the
+  hit area is unknown (e.g. auditing a Figma frame), the check still fires
+  but at MEDIUM severity worded as "verify the touch container in code" —
+  Compose `IconButton` and SwiftUI `Button` already wrap their content in
+  a compliant hit area by default, so a small visible glyph is not
+  automatically a defect. Eliminates a class of false positives that
+  triggered on every Material `IconButton` with a 24dp glyph.
+- **SKILL.md → Optical Alignment section.** Documents the theory behind
+  why asymmetric icons (pencil, arrow, play, magnifier) have visual
+  centres offset from their geometric centres, with references to
+  Apple HIG SF Symbols, Material Iconography, and Müller-Brockmann.
+  Explains why Lumo intentionally does not ship an automated
+  optical-centre check (high false-positive rate without per-icon
+  optical-grid metadata).
+- **SKILL.md → Icon + label tautology** as an inline rule the model
+  applies during reviews. An icon paired with the bare action verb it
+  already encodes is a polish failure; the rule recommends icon-only,
+  label-only, or both-with-optical-correction. Deliberately a model-
+  applied rule rather than a code check — automated tautology detection
+  needs a per-locale vocabulary that is expensive to maintain and
+  produces low-severity findings.
+
 ### Changed
 
+- **`mcp` pinned to `<2`.** `mcp` 2.x renamed `FastMCP`; a fresh
+  install of 0.2.2 pulls 2.x and `lumo-mcp` fails to import.
+- **SKILL.md → Touch targets section** clarified: the 48dp / 44pt
+  minimum is for the *touch container*, not the visible glyph.
+  Previous wording conflated the two and could be read as flagging
+  every Material `IconButton` whose visible icon is 24dp.
 - **Phase 2 roadmap restructured (2026-05-25).** Reordered around
   success criteria *"Lumo should explain in detail why a design fails
   Tier 1, and whether the code matches the design"*. New sequence:
@@ -77,10 +172,9 @@ unreadable text. 0.2.2 closes that loop.
 
 - **Dogfood delta on a calculator frame (`--platform android`):**
     - HIGH: 5 → **12** (+7 new `fitts_color_contrast` findings).
-      A brand green `#2E7D32` on white renders at 3.43:1 — fails
-      WCAG AA across all 5 amount labels (`300`, `30`, `d`,
-      `text_4`, `label_text`). Two CTA labels at `#FFFFFF` on
-      `#E65100` (brand orange) also fail AA.
+      A brand green on white at 3.43:1 fails WCAG AA across all 5
+      amount labels. Two white CTA labels on a brand orange also
+      fail AA.
     - MEDIUM: 137 → **140** (+3 AAA-fails for `descr*` / `initial`).
     - Total: 142 → 152.
 
@@ -91,8 +185,8 @@ unreadable text. 0.2.2 closes that loop.
 ## [0.2.1] — 2026-05-22
 
 Dogfood-driven patch on 0.2.0. Ran `lumo-figma render` + `lumo-theory
-check` on a real design (a calculator screen,
-node a calculator frame) and surfaced three signal-quality problems:
+check` on a real calculator design and
+surfaced three signal-quality problems:
 
 1. **Role heuristic over-classified `button*` layer names** — 5 of 7
    HIGH findings on the dogfood frame were false positives where the
@@ -162,12 +256,12 @@ shipping that as a first-class subcommand.
   group's bbox fully contains the other's (with 0.5dp tolerance),
   they're treated as a nesting hierarchy, not as competing peers.
   Real-world dogfood reduction: 207 → 137 MEDIUM findings on the
-  calculator frame, all the removed ones being Scaffold → Card →
+  dogfood frame, all the removed ones being Scaffold → Card →
   Section nesting artefacts.
 
 ### Notes
 
-- **Dogfood delta on a calculator frame:**
+- **Dogfood delta on the calculator frame:**
     - HIGH (Fitts): 7 → **5** (-29%). Removed: 3 false-positive
       "button*" decorations at 16/24/24dp. Surviving: 2 real bugs
       (value_field at 44dp on Android), 1 borderline (32dp wrapper).
@@ -252,8 +346,8 @@ layout JSON, no LLM-guessed coordinates, no snapshot test required.
 - **Multi-file AST resolution slipped to 0.3.0.** It was the original
   0.2.0 plan; design at
   `docs/design/multi-file-resolution/` is unchanged. `lumo-figma render`
-  shipped first because (a) it's smaller, (b) it solves a real production
-  use case (design audit) the team can run today, (c) it makes Lumo
+  shipped first because (a) it's smaller, (b) it solves a real
+  use case (design audit) teams can run today, (c) it makes Lumo
   useful WITHOUT code, broadening the audience.
 
 ### Notes
@@ -543,7 +637,9 @@ measured > ast-resolved > code-estimated > description-estimated
 ## [0.0.9] — 2026-05-18
 
 A precision + ergonomics pass on `lumo-source` and `lumo-audit` after
-dogfooding 0.0.8 against large mobile codebases. Findings dropped from ~1.6k to ~287 on the largest repo and from ~1.6k to ~11 on a component library — the rest was either scratch
+dogfooding 0.0.8 against large mobile codebases. Findings dropped
+from ~1.6k to ~287 on the largest app repo and from ~1.6k to ~11 on a
+shared component library — the rest was either scratch
 trees outside the codebase or the design system's own token declarations.
 Wall time on the largest repo went from ~8s to ~2s.
 
@@ -553,7 +649,7 @@ Wall time on the largest repo went from ~8s to ~2s.
   `.cursor/`, `.vscode/`, `.fleet/`, `.zed/` are added to `DEFAULT_SKIP_DIRS`
   alongside the existing `build/`, `node_modules/`, `Pods/` etc.
   Mobile monorepos commonly carry vendored AI tooling and worktree copies
-  under `.claude/worktrees/` — these inflated one large app scan from ~1.2k to
+  under `.claude/worktrees/` — these inflated one app repo scan from ~1.2k to
   ~16k files and produced thousands of duplicate findings. Out-of-the-box
   scans now hit only hand-written code.
 - **`hardcoded_color` no longer flags the design system's own palette.**
@@ -592,8 +688,8 @@ Wall time on the largest repo went from ~8s to ~2s.
   line, capped at 120 chars.
 - **Audit walker is ~4× faster on large monorepos.** Replaced
   `path.rglob("*")` + post-filter with `os.walk` + in-place
-  `dirnames` pruning, so skipped trees are never descended into. The largest repo
-  wall time on a warm cache: 8.2s → 2.18s. A 1979-file repo: 2.75s.
+  `dirnames` pruning, so skipped trees are never descended into. The
+  largest repo on a warm cache: 8.2s → 2.18s; a 1979-file repo: 2.75s.
   Smaller repos finish in well under a second.
 
 ### Notes

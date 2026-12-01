@@ -293,8 +293,7 @@ works but doesn't change what Lumo can answer.
 
    **Sources (pluggable):**
    - Confluence — page id or URL, REST API (`/wiki/rest/api/content`),
-     auth via `CONFLUENCE_TOKEN` env. an app's primary surface
-     (Mobile space).
+     auth via `CONFLUENCE_TOKEN` env.
    - Notion — page / database id, official API,
      `NOTION_TOKEN` env.
    - Jira / Linear — single ticket id, REST API + LLM extracts the
@@ -430,7 +429,7 @@ works but doesn't change what Lumo can answer.
       design-system components in addition. `custom` disables the
       check entirely.
     - `allowed_reinvention` whitelists business-level composites
-      (an app's `QuotaExceededDialog`, registration screens, etc.) —
+      (an app's `QuotaExceededDialog`, onboarding screens, etc.) —
       these are *intended* reinvention and never flagged.
 
     **Output:** finding shape consistent with `lumo-source`, severity
