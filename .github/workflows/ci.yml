@@ -256,10 +256,10 @@ jobs:
           # registered and parses without crashing.
           /tmp/e2e-venv/bin/lumo-figma render --help | grep -q 'file-key'
           unset FIGMA_TOKEN
-          if /tmp/e2e-venv/bin/lumo-figma render --file-key abc --node-id 1:23; then
+          if /tmp/e2e-venv/bin/lumo-figma render --file-key abc --node-id 1:23 --unit pt; then
             echo "expected non-zero exit (no FIGMA_TOKEN), got 0" && exit 1
           fi
-          out="$(/tmp/e2e-venv/bin/lumo-figma render --file-key abc --node-id 1:23 2>&1 || true)"
+          out="$(/tmp/e2e-venv/bin/lumo-figma render --file-key abc --node-id 1:23 --unit pt 2>&1 || true)"
           echo "$out" | grep -q 'FIGMA_TOKEN'
 
   installer:
