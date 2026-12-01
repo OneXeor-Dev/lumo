@@ -15,7 +15,8 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the same frames now give 4 "verify the touch container" findings.
   - Render: an INSTANCE is a tap target only with an interactive keyword
     in its layer or main component (set) name; layers inside a target are
-    not targets (one button was counted three times); `list item` / `cell`
+    not targets (one button was counted three times), and a layer holding
+    two or more targets (tab bar, list) is a container, not a target; `list item` / `cell`
     → `list_item`; icon-font TEXT (Material Symbols) → `icon`.
   - Render: each container is its own group (repeated names get `_2`,
     `_3` instead of merging across the screen); new `enclosed` flag for

@@ -73,7 +73,7 @@ def _layout_from_dict(data: dict[str, Any]) -> Layout:
                 bg=e.get("bg"),
                 hit_w=float(e["hit_w"]) if e.get("hit_w") is not None else None,
                 hit_h=float(e["hit_h"]) if e.get("hit_h") is not None else None,
-                enclosed=bool(e.get("enclosed", False)),
+                enclosed=e.get("enclosed") is True,
             )
         )
     return Layout(

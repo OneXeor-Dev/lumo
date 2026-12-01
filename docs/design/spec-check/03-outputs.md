@@ -83,7 +83,7 @@ let the LLM invent ids — the structured-output schema enforces the enum.
 
 ## Severity derivation
 
-Most product specs do **not** use RFC 2119 wording — they say "нужно",
+Most product specs do **not** use RFC 2119 wording — they say "we need",
 "add a", "the screen has", not "must / should / may". So the primary
 path is LLM inference from context, with the recommendation explaining
 why a severity was chosen. Inferred-severity findings always carry

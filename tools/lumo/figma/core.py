@@ -728,7 +728,7 @@ def _sanitise_id(name: str, fallback: str) -> str:
 # Keywords that mark a layer / component as something the user taps.
 # Matched on the layer name AND the main component (set) name, lowercased
 # with spaces and slashes turned into `_`.
-_FIGMA_BUTTON_RE = re.compile(r"button|btn|cta|fab|chip|switch|toggle|checkbox|radio|link")
+_FIGMA_BUTTON_RE = re.compile(r"button|btn|cta|switch|toggle|checkbox|radio|(^|_)(fab|chip|link)")
 _FIGMA_LIST_ITEM_RE = re.compile(r"list_?item|(^|_)cell(_|\d|$)")
 _FIGMA_TAB_RE = re.compile(r"(^|_)tab(_|\d|$)|tab_bar|bottom_nav|(^|_)nav_")
 # Icon fonts draw glyphs as TEXT nodes (Material Symbols ligatures).
@@ -901,9 +901,31 @@ def _walk_figma_tree(
 
     elements: list[Element] = []
     id_counter: dict[str, int] = {}
-    group_counter: dict[str, int] = {}
+    used_groups: set[str] = set()
     comps = components or {}
     comp_sets = component_sets or {}
+    role_cache: dict[int, str] = {}
+    count_cache: dict[int, int] = {}
+
+    def candidate_role(node: Mapping[str, Any]) -> str:
+        key = id(node)
+        if key not in role_cache:
+            ntype = node.get("type", "")
+            name_lower = (node.get("name") or "").strip().lower().replace(" ", "_").replace("/", "_")
+            component_name = _component_name(node, comps, comp_sets) if ntype == "INSTANCE" else ""
+            role_cache[key] = _figma_role(node, name_lower, component_name)
+        return role_cache[key]
+
+    def inner_targets(node: Mapping[str, Any]) -> int:
+        """Number of outermost visible descendants that look interactive."""
+        key = id(node)
+        if key not in count_cache:
+            count_cache[key] = sum(
+                1 if candidate_role(child) in _INTERACTIVE_ROLES else inner_targets(child)
+                for child in node.get("children", []) or []
+                if child.get("visible") is not False
+            )
+        return count_cache[key]
     nodes_seen = 0
     skipped_invisible = 0
     skipped_no_bbox = 0
@@ -932,7 +954,6 @@ def _walk_figma_tree(
             return
         ntype = node.get("type", "")
         name = (node.get("name") or "").strip()
-        name_lower = name.lower().replace(" ", "_").replace("/", "_")
 
         # Pull this node's own solid fill. For text elements this is
         # the foreground colour; for container/shape elements it's the
@@ -943,11 +964,15 @@ def _walk_figma_tree(
         # Decide whether THIS node emits an element. The root frame
         # itself isn't emitted (it's the screen), only its descendants.
         is_root = depth == 0
-        component_name = _component_name(node, comps, comp_sets) if ntype == "INSTANCE" else ""
-        role = _figma_role(node, name_lower, component_name)
-        # Layers inside a tap target (its background, glyph, label) are
-        # parts of that one target, not targets of their own.
+        role = "decorative" if is_root else candidate_role(node)
+        # Inside a tap target, layers (background, glyph, label, a nested
+        # wrapper component) are parts of that one target.
         if in_target and role in _INTERACTIVE_ROLES:
+            role = "decorative"
+        # A layer that looks interactive but holds two or more interactive
+        # layers is a container (tab bar, list, form): its children are the
+        # targets, not the container.
+        if role in _INTERACTIVE_ROLES and inner_targets(node) >= 2:
             role = "decorative"
         is_target = role in _INTERACTIVE_ROLES
         if not is_root and ntype in _FIGMA_RENDERABLE_TYPES:
@@ -1001,9 +1026,12 @@ def _walk_figma_tree(
         if ntype in _FIGMA_GROUP_TYPES and not is_root:
             base = _sanitise_id(name, "")
             if base:
-                group_counter[base] = group_counter.get(base, 0) + 1
-                n = group_counter[base]
-                child_group = base if n == 1 else f"{base}_{n}"
+                child_group = base
+                n = 1
+                while child_group in used_groups:
+                    n += 1
+                    child_group = f"{base}_{n}"
+                used_groups.add(child_group)
                 child_enclosed = _has_visible_edge(node)
             else:
                 child_group = parent_group

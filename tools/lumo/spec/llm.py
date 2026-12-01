@@ -23,12 +23,14 @@ from typing import Any, Protocol, cast
 from lumo.spec.models import CONFIDENCES, FINDING_IDS, SEVERITIES
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-MAX_TOKENS = 4096
+# Covers thinking too (Haiku 5.5 thinks by default); a cut-off reply
+# surfaces as "did not call emit_findings".
+MAX_TOKENS = 16000
 
 # Tool-use schema. `strict: true` guarantees schema-valid input; the system
-# prompt tells the model to always call it. Forced `tool_choice` and
-# `temperature` are not used: current models reject both (400), and SDK 2.x
-# removed `temperature`. A reply without the tool call raises LLMError.
+# prompt tells the model to always call it. Forced `tool_choice` is not used
+# (several current models reject it with a 400), and neither is `temperature`
+# (removed in SDK 2.x). A reply without the tool call raises LLMError.
 EMIT_FINDINGS_TOOL: dict[str, Any] = {
     "name": "emit_findings",
     "strict": True,

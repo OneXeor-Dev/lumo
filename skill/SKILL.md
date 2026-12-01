@@ -866,7 +866,8 @@ What this tool does:
     - `RECTANGLE` / `VECTOR` / `ELLIPSE` → `image`
     - otherwise → `decorative`
   Layers inside a tap target (its background, glyph, label) are parts of
-  it, not targets of their own. Each container is its own `group`
+  it, not targets of their own; a layer holding two or more targets (tab
+  bar, list, form) is a container, and its children are the targets. Each container is its own `group`
   (repeated layer names get `_2`, `_3`); `enclosed: true` marks children
   of a filled or stroked container. `screen.unit` is `pt` for iPhone frame
   widths (375, 390, 393, 402, 430, …), else `dp`; override with `--unit`.

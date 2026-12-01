@@ -573,3 +573,24 @@ def test_gestalt_skips_touching_groups() -> None:
     ]
     report = check_layout(_layout(elements), gestalt=True)
     assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
+
+
+def test_layout_json_enclosed_string_false_is_not_true() -> None:
+    layout = _layout_from_dict({
+        "screen": {"width": 411, "height": 891, "unit": "dp"},
+        "elements": [{"id": "a", "role": "text", "x": 0, "y": 0, "w": 10, "h": 10, "enclosed": "false"}],
+    })
+    assert layout.elements[0].enclosed is False
+
+
+def test_gestalt_does_not_depend_on_group_order() -> None:
+    # Tight group A (gap 4) next to loose group B (gap 40), 12dp apart:
+    # B does not separate from A, whichever comes first.
+    a = [Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+         Element(id="a2", role="text", x=24, y=124, w=300, h=20, group="A")]
+    b = [Element(id="b1", role="text", x=24, y=156, w=300, h=20, group="B"),
+         Element(id="b2", role="text", x=24, y=216, w=300, h=20, group="B")]
+    for order in (a + b, b + a):
+        report = check_layout(_layout(order), gestalt=True)
+        found = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
+        assert len(found) == 1 and found[0].metric["max_intra"] == 40.0

@@ -1008,3 +1008,58 @@ def test_text_nodes_carry_their_visible_characters() -> None:
     assert els["price"].to_dict()["text"] == "Total"
     assert els["box"].text is None
     assert "text" not in els["box"].to_dict()
+
+
+def test_container_of_targets_is_not_a_target() -> None:
+    """A tab bar holding tabs: the tabs are the targets, not the bar."""
+    payload = _figma_nodes_payload("1:23", frame_w=390, children=[
+        {"id": "1:24", "name": "Tab bar", "type": "FRAME", "absoluteBoundingBox": _bbox(0, 760, 390, 84),
+         "children": [
+             {"id": "1:25", "name": "Tab 1", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 760, 130, 50)},
+             {"id": "1:26", "name": "Tab 2", "type": "INSTANCE", "absoluteBoundingBox": _bbox(130, 760, 130, 50)},
+         ]},
+    ])
+    els = _by_id(payload)
+    assert els["tab_bar"].role == "decorative"
+    assert els["tab_1"].role == "nav_item" and els["tab_2"].role == "nav_item"
+
+
+def test_root_frame_name_does_not_demote_targets() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "btn_save", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 800, 379, 48)},
+    ])
+    payload["nodes"]["1:23"]["document"]["name"] = "Settings list_item screen"
+    assert _by_id(payload)["btn_save"].role == "primary_action"
+
+
+def test_generated_group_names_never_collide_with_real_names() -> None:
+    def frame(i: int, name: str, y: float) -> dict[str, Any]:
+        return {"id": f"1:{i}", "name": name, "type": "FRAME", "absoluteBoundingBox": _bbox(16, y, 379, 56),
+                "children": [{"id": f"1:{i}0", "name": f"t{i}", "type": "TEXT",
+                              "absoluteBoundingBox": _bbox(32, y + 16, 100, 24)}]}
+    payload = _figma_nodes_payload("1:23", children=[frame(1, "row", 100), frame(2, "row_2", 200), frame(3, "row", 300)])
+    groups = [_by_id(payload)[f"t{i}"].group for i in (1, 2, 3)]
+    assert len(set(groups)) == 3
+
+
+def test_short_button_keywords_need_a_word_start() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Unlink notice", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 100, 379, 48)},
+        {"id": "1:25", "name": "Link Icon", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 200, 120, 48)},
+    ])
+    els = _by_id(payload)
+    assert els["unlink_notice"].role == "decorative"
+    assert els["link_icon"].role == "primary_action"
+
+
+def test_target_wrapping_one_inner_component_stays_one_target() -> None:
+    """ListItem > ListItemContent (both look like list items): the outer row is the target."""
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Settings List Item", "type": "INSTANCE", "absoluteBoundingBox": _bbox(24, 200, 360, 44),
+         "children": [
+             {"id": "1:25", "name": "List Item Content", "type": "INSTANCE", "absoluteBoundingBox": _bbox(24, 202, 360, 40)},
+         ]},
+    ])
+    els = _by_id(payload)
+    assert els["settings_list_item"].role == "list_item"
+    assert els["list_item_content"].role == "decorative"

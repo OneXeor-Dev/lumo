@@ -437,13 +437,18 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
     # Pre-compute bboxes once.
     bboxes = {k: _group_bbox(groups[k]) for k in group_keys}
 
+    intra = {k: _largest_internal_gap(groups[k]) for k in group_keys}
+
     for i, g1 in enumerate(group_keys):
         members1 = groups[g1]
         bbox1 = bboxes[g1]
-        max_intra = _largest_internal_gap(members1)
         for g2 in group_keys[i + 1 :]:
             members2 = groups[g2]
             bbox2 = bboxes[g2]
+            # The pair separates only if the gap between them beats the
+            # loosest of the two groups.
+            loose = g1 if intra[g1] >= intra[g2] else g2
+            max_intra = intra[loose]
             # Nested containers — skip. One group's bbox contains the
             # other ⇒ the inner group is a sub-structure of the outer,
             # not a competing peer. The naïve distance check would flag
@@ -466,7 +471,7 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
                             f"Groups '{g1}' and '{g2}' fail Gestalt proximity: "
                             f"the gap between the groups "
                             f"({min_inter:.0f}{layout.screen.unit}) is not larger "
-                            f"than the largest gap inside group '{g1}' "
+                            f"than the largest gap inside group '{loose}' "
                             f"({max_intra:.0f}{layout.screen.unit}). "
                             f"The eye will read them as one group."
                         ),
