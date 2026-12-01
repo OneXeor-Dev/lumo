@@ -7,6 +7,8 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-01
+
 ### Changed
 
 - **`lumo-figma render --unit` is required** (CLI and MCP). A frame width
