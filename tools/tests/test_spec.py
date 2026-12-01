@@ -468,3 +468,46 @@ def test_replay_miss_raises(tmp_path: Path) -> None:
     replayer = ReplayCaller(cassette)
     with pytest.raises(LLMError):
         run_check(spec=_doc(), layout=LAYOUT, caller=replayer, model="m")
+
+
+def _anthropic_caller_with(resp: Any) -> Any:
+    """AnthropicCaller whose client returns `resp` (no network, no key)."""
+    from types import SimpleNamespace
+
+    from lumo.spec.llm import AnthropicCaller
+
+    caller = AnthropicCaller.__new__(AnthropicCaller)
+    caller._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: resp))
+    return caller
+
+
+@pytest.mark.parametrize("stop", ["max_tokens", "refusal"])
+def test_stop_without_tool_call_is_reported_and_not_retried(stop: str) -> None:
+    from types import SimpleNamespace
+
+    from lumo.spec.llm import LLMStopError, run_llm
+
+    calls = {"n": 0}
+    resp = SimpleNamespace(stop_reason=stop, content=[], usage=None)
+    caller = _anthropic_caller_with(resp)
+    original = caller.call
+
+    def counting(*a: Any) -> Any:
+        calls["n"] += 1
+        return original(*a)
+
+    caller.call = counting
+    with pytest.raises(LLMStopError, match=stop):
+        run_llm(caller=caller, spec_markdown="# S", layout={"elements": []}, model="m")
+    assert calls["n"] == 1
+
+
+def test_tool_input_without_findings_list_is_an_error_not_a_pass() -> None:
+    from types import SimpleNamespace
+
+    from lumo.spec.llm import LLMError
+
+    block = SimpleNamespace(type="tool_use", name="emit_findings", input={})
+    caller = _anthropic_caller_with(SimpleNamespace(stop_reason="tool_use", content=[block], usage=None))
+    with pytest.raises(LLMError, match="no 'findings' list"):
+        caller.call([], "u", "m")

@@ -844,23 +844,24 @@ What this tool does:
 - Pipeline:
 
   ```
-  lumo-figma render --file-key X --node-id Y --out screen.json
+  lumo-figma render --file-key X --node-id Y --unit pt --out screen.json
   lumo-theory check --layout screen.json
   ```
 
 - Layer names become element IDs (sanitised — spaces and slashes
-  become underscores). Frame names become `group` hints. Role
-  heuristics from name prefix:
+  become underscores). Role heuristics from the layer name and the main
+  component (set) name:
     - TEXT in an icon font (Material Symbols / Icons) → `icon`; other
       `TEXT` → `text` (carries `text`: the visible characters)
     - `tab` word / `nav_*` → `nav_item` (`tab bar` / `nav bar` / `bottom nav` are containers)
     - `list item` / `cell` → `list_item`
     - INSTANCE whose layer or main component (set) name contains button /
       btn / cta / fab / chip / switch / toggle / checkbox / radio / link,
-      or a frame named `btn_*` / `button*`, ≥32dp → `primary_action`.
+      or a frame named `btn_*` / `button*` → `primary_action` (any size —
+      the tap-target check reports small ones).
       Being an INSTANCE alone is not enough (titles and backgrounds are
       instances too in a design-system file)
-    - `input_*` / `*field*` → `input`
+    - `input_*`, `input` as a word, or a TextField component → `input`
     - `icon_*` / square `VECTOR` → `icon`
     - `RECTANGLE` / `VECTOR` / `ELLIPSE` → `image`
     - otherwise → `decorative`
@@ -869,8 +870,9 @@ What this tool does:
   containers, not items. Elements carry `container` (their frame, `_2` /
   `_3` on repeated names), never `group`: layer structure is not visual
   grouping. TEXT elements carry `text`, `font_size`, `font_weight`.
-  `screen.unit` is `dp` unless `--unit pt` is passed (a frame width does
-  not tell the platform).
+  Tap targets carry `hit_w` / `hit_h` = their own frame (the designed
+  touch area), so tap-target findings are definite. `--unit pt|dp` is
+  required (a frame width does not tell the platform).
 
 Honesty rule (locked):
 
@@ -903,20 +905,20 @@ Command:
 
 ```bash
 # Bare render with frame ID
-lumo-figma render --file-key abc123 --node-id 1:23
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt
 
 # From a Figma URL (file key + node id parsed automatically)
-lumo-figma render --url "https://www.figma.com/design/abc123/X?node-id=1-23"
+lumo-figma render --url "https://www.figma.com/design/abc123/X?node-id=1-23" --unit pt
 
 # Override the screen size (Figma frame at 1440px → clamp to 411dp)
-lumo-figma render --file-key abc123 --node-id 1:23 \
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt \
                   --screen-width 411 --screen-height 891
 
 # Machine-readable JSON to stdout
-lumo-figma render --file-key abc123 --node-id 1:23 --json
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt --json
 
 # Write to file (natural input for lumo-theory --layout)
-lumo-figma render --file-key abc123 --node-id 1:23 --out login.json
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt --out login.json
 ```
 
 Worked example — auditing a design before code:
@@ -924,7 +926,7 @@ Worked example — auditing a design before code:
 ```bash
 $ export FIGMA_TOKEN=figd_…
 
-$ lumo-figma render --file-key abc123 --node-id 1:23 --out login.json
+$ lumo-figma render --file-key abc123 --node-id 1:23 --unit pt --out login.json
 screen 411x891dp  elements=2  source=measured
   title          text              x=24.0  y=80.0  w=363.0 h=32.0
   btn_continue   primary_action    x=24.0  y=800.0 w=363.0 h=56.0
@@ -974,7 +976,7 @@ lumo-spec check --layout screen.json --spec ./prd.md [--json] [--model <id>] [--
 | "I have a Compose / SwiftUI file but no snapshot tests — give me real layout coordinates" / "where do the elements actually land" / "evaluate this layout statically" | `lumo-render compose --file <path>` or `lumo-render swiftui --file <path>`. Produces `ast-resolved` coordinates from the AST. Token references and unknown composables come back as `ast-unresolved` with a reason — never invented numbers. |
 | "Audit the whole project" / "what is our actual spacing scale" / "where are the drift hotspots" | `lumo-audit scan --root <path>`. Pass `--config lumo.config.json` for project-specific scales / excludes. The measured-scale section answers de-facto scale questions that no per-file tool can. |
 | "Does the code match Figma" / "what tokens are missing from the design system" / "is `spacing/lg` actually used" | `lumo-figma diff --file-key <key> --root .` (after `export FIGMA_TOKEN=…`). Matches by value, not name — so a token with a different code name still counts as matched. Treat `unused_in_code` as candidates for review (theme indirection is invisible here), and `missing_from_figma` as promotion candidates. |
-| "Audit this Figma design BEFORE code ships" / "is this Figma frame Fitts-friendly" / "check tap targets in this Figma" | `lumo-figma render --file-key <key> --node-id <id> --out screen.json` then `lumo-theory check --layout screen.json`. Produces `source: "measured"` — highest honesty. Don't ask the user to hand-build a layout JSON when they have the Figma file. |
+| "Audit this Figma design BEFORE code ships" / "is this Figma frame Fitts-friendly" / "check tap targets in this Figma" | `lumo-figma render --file-key <key> --node-id <id> --unit pt|dp --out screen.json` (ask iOS or Android if unknown) then `lumo-theory check --layout screen.json`. Produces `source: "measured"` — highest honesty. Don't ask the user to hand-build a layout JSON when they have the Figma file. |
 | "Compare iOS vs Android Figma frames" | `lumo-figma render` each frame → `lumo-parity diff` the two JSONs. No code required. |
 | "Does this screen match the spec / PRD / ticket?" | `lumo-spec check --layout screen.json --spec prd.md` (layout from `lumo-figma render` or `lumo-render`). The only LLM step: report findings with their verbatim `evidence` quote and `confidence`. |
 

@@ -289,6 +289,10 @@ class Element:
     # WCAG large text (>=24, or >=18.66 at weight >=700) for contrast.
     font_size: float | None = None
     font_weight: float | None = None
+    # Touch container size when known. lumo-figma render sets it to the
+    # tap target's own frame: that frame is the designed touch area.
+    hit_w: float | None = None
+    hit_h: float | None = None
 
     def to_dict(self) -> dict[str, object]:
         out: dict[str, object] = {"id": self.id, "role": self.role, "source": self.source}
@@ -318,6 +322,10 @@ class Element:
             out["font_size"] = self.font_size
         if self.font_weight is not None:
             out["font_weight"] = self.font_weight
+        if self.hit_w is not None:
+            out["hit_w"] = self.hit_w
+        if self.hit_h is not None:
+            out["hit_h"] = self.hit_h
         return out
 
 
