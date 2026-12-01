@@ -597,3 +597,25 @@ def test_layout_json_font_and_container_fields_are_parsed() -> None:
     })
     e = layout.elements[0]
     assert (e.container, e.font_size, e.font_weight) == ("card", 24.0, 700.0)
+
+
+def test_layout_without_screen_unit_is_rejected() -> None:
+    """The platform decides the tap-target minimum, so it is never guessed."""
+    data = {"screen": {"width": 393, "height": 852},
+            "elements": [{"id": "cta", "role": "primary_action", "x": 24, "y": 800, "w": 345, "h": 46}]}
+    with pytest.raises(ValueError, match="screen.unit is required"):
+        layout_from_dict(data)
+    assert layout_from_dict(data, unit="pt").screen.unit == "pt"
+
+
+def test_cli_without_unit_explains_instead_of_guessing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from lumo.theory.cli import main
+
+    f = tmp_path / "screen.json"
+    f.write_text(json.dumps({"screen": {"width": 393, "height": 852},
+                             "elements": [{"id": "cta", "role": "primary_action",
+                                           "x": 24, "y": 800, "w": 345, "h": 46}]}))
+    assert main(["check", "--layout", str(f)]) == 2
+    assert "screen.unit is required" in capsys.readouterr().err
+    # --platform ios supplies the unit: 46pt passes the 44pt HIG minimum.
+    assert main(["check", "--layout", str(f), "--platform", "ios"]) == 0

@@ -142,18 +142,28 @@ class Layout:
     unresolved_ids: frozenset[str] = frozenset()
 
 
-def layout_from_dict(data: dict[str, Any]) -> Layout:
+def layout_from_dict(data: dict[str, Any], *, unit: Literal["dp", "pt"] | None = None) -> Layout:
     """Parse a Lumo layout JSON into a Layout. The one parser shared by the
     theory and parity CLIs and the MCP server.
 
     Elements with `source == "ast-unresolved"` or a missing coordinate have
     no geometry to check; their ids go to `Layout.unresolved_ids`, so a
     check that only needs presence (parity) still sees them.
+
+    The platform decides the tap-target minimum (44pt iOS / 48dp Android),
+    so it is never guessed: `unit` (an explicit override) or
+    `screen.unit` must say it.
     """
+    screen_unit = unit or data["screen"].get("unit")
+    if screen_unit not in ("dp", "pt"):
+        raise ValueError(
+            "screen.unit is required: 'pt' for iOS or 'dp' for Android "
+            f"(got {screen_unit!r})"
+        )
     screen = Screen(
         width=float(data["screen"]["width"]),
         height=float(data["screen"]["height"]),
-        unit=data["screen"].get("unit", "dp"),
+        unit=screen_unit,
     )
     elements_list: list[Element] = []
     unresolved: set[str] = set()

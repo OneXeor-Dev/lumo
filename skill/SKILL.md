@@ -141,6 +141,9 @@ Layout JSON schema:
 }
 ```
 
+- `screen.unit` is required: `pt` for iOS, `dp` for Android (or pass
+  `--platform ios|android`). It decides the tap-target minimum (44 / 48),
+  so Lumo never guesses it — a layout without it is rejected.
 - `role` ∈ `primary_action | secondary_action | nav_item | tab |
   list_item | input | icon_button | text | image | decorative`
 - `weight` ∈ `primary | secondary | equal` (default `equal`)

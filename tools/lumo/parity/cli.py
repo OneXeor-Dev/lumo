@@ -88,8 +88,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.android == "-" and args.ios == "-":
             print("error: cannot read both layouts from stdin", file=sys.stderr)
             return 2
-        android = _load_layout(args.android)
-        ios = _load_layout(args.ios)
+        try:
+            android = _load_layout(args.android)
+            ios = _load_layout(args.ios)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         config = _load_config(args.config) if args.config else None
         report = diff(android, ios, config)
         if args.json:
