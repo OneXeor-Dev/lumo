@@ -14,8 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from lumo.parity.core import DesignSystemConfig, diff
-from lumo.theory.cli import layout_from_dict
-from lumo.theory.core import Layout
+from lumo.theory.core import Layout, layout_from_dict
 
 
 def _load_layout(source: str) -> Layout:

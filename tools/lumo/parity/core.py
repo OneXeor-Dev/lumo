@@ -154,8 +154,9 @@ def _check_component_presence(
     confidence: Confidence,
 ) -> list[ParityFinding]:
     """Elements present on one platform but absent on the other."""
-    android_ids = {e.id for e in android.elements}
-    ios_ids = {e.id for e in ios.elements}
+    # An element declared but unmeasured on a platform is present there.
+    android_ids = {e.id for e in android.elements} | android.unresolved_ids
+    ios_ids = {e.id for e in ios.elements} | ios.unresolved_ids
 
     findings: list[ParityFinding] = []
 

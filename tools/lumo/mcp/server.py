@@ -53,8 +53,7 @@ from lumo.source.core import (
     check_compose,
     check_swiftui,
 )
-from lumo.theory.cli import layout_from_dict
-from lumo.theory.core import check_layout
+from lumo.theory.core import check_layout, layout_from_dict
 from lumo.wcag.core import auto_correct, check_pair
 
 server = FastMCP("lumo")

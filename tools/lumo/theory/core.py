@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from lumo.wcag.core import check_pair
 
@@ -142,6 +142,54 @@ class Layout:
     screen: Screen
     elements: tuple[Element, ...]
     source: Confidence = "description-estimated"
+    # Elements the layout declares but could not measure (no coordinates).
+    unresolved_ids: frozenset[str] = frozenset()
+
+
+def layout_from_dict(data: dict[str, Any]) -> Layout:
+    """Parse a Lumo layout JSON into a Layout. The one parser shared by the
+    theory and parity CLIs and the MCP server.
+
+    Elements with `source == "ast-unresolved"` or a missing coordinate have
+    no geometry to check; their ids go to `Layout.unresolved_ids`, so a
+    check that only needs presence (parity) still sees them.
+    """
+    screen = Screen(
+        width=float(data["screen"]["width"]),
+        height=float(data["screen"]["height"]),
+        unit=data["screen"].get("unit", "dp"),
+    )
+    elements_list: list[Element] = []
+    unresolved: set[str] = set()
+    for e in data.get("elements", []):
+        if e.get("source") == "ast-unresolved" or any(e.get(k) is None for k in ("x", "y", "w", "h")):
+            unresolved.add(str(e["id"]))
+            continue
+        elements_list.append(
+            Element(
+                id=str(e["id"]),
+                role=e["role"],
+                x=float(e["x"]),
+                y=float(e["y"]),
+                w=float(e["w"]),
+                h=float(e["h"]),
+                group=e.get("group"),
+                weight=e.get("weight", "equal"),
+                fg=e.get("fg"),
+                bg=e.get("bg"),
+                hit_w=float(e["hit_w"]) if e.get("hit_w") is not None else None,
+                hit_h=float(e["hit_h"]) if e.get("hit_h") is not None else None,
+                container=e.get("container"),
+                font_size=float(e["font_size"]) if e.get("font_size") is not None else None,
+                font_weight=float(e["font_weight"]) if e.get("font_weight") is not None else None,
+            )
+        )
+    return Layout(
+        screen=screen,
+        elements=tuple(elements_list),
+        source=data.get("source", "description-estimated"),
+        unresolved_ids=frozenset(unresolved),
+    )
 
 
 # ============================================================================

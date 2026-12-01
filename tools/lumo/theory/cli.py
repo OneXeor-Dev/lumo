@@ -30,61 +30,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from lumo.theory.core import Element, Layout, Screen, check_layout
+from lumo.theory.core import Layout, Screen, check_layout, layout_from_dict
 
 
 def _load_layout(source: str) -> Layout:
     raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
     return layout_from_dict(json.loads(raw))
-
-
-def layout_from_dict(data: dict[str, Any]) -> Layout:
-    """Parse a Lumo layout JSON into a theory Layout. The one parser shared
-    by the theory and parity CLIs and the MCP server."""
-    """Build a Layout from a parsed JSON payload.
-
-    Elements with `source == "ast-unresolved"` or any missing coordinate
-    are dropped silently — theory_check needs measured-or-resolved
-    geometry to run Fitts / Hick / Gestalt. They are NOT errors; they
-    are honest acknowledgement that `lumo-render` could not derive the
-    value statically. The dropped count is exposed via `report.source`
-    suffix downstream if needed.
-    """
-    screen = Screen(
-        width=float(data["screen"]["width"]),
-        height=float(data["screen"]["height"]),
-        unit=data["screen"].get("unit", "dp"),
-    )
-    elements_list: list[Element] = []
-    for e in data.get("elements", []):
-        if e.get("source") == "ast-unresolved":
-            continue
-        if any(e.get(k) is None for k in ("x", "y", "w", "h")):
-            continue
-        elements_list.append(
-            Element(
-                id=str(e["id"]),
-                role=e["role"],
-                x=float(e["x"]),
-                y=float(e["y"]),
-                w=float(e["w"]),
-                h=float(e["h"]),
-                group=e.get("group"),
-                weight=e.get("weight", "equal"),
-                fg=e.get("fg"),
-                bg=e.get("bg"),
-                hit_w=float(e["hit_w"]) if e.get("hit_w") is not None else None,
-                hit_h=float(e["hit_h"]) if e.get("hit_h") is not None else None,
-                container=e.get("container"),
-                font_size=float(e["font_size"]) if e.get("font_size") is not None else None,
-                font_weight=float(e["font_weight"]) if e.get("font_weight") is not None else None,
-            )
-        )
-    return Layout(
-        screen=screen,
-        elements=tuple(elements_list),
-        source=data.get("source", "description-estimated"),
-    )
 
 
 def _print_human(report: Any) -> None:

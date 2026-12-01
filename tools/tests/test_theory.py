@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from lumo.theory.cli import layout_from_dict
+from lumo.theory.core import layout_from_dict
 from lumo.theory.core import Element, Layout, Screen, check_layout
 
 FIXTURES = Path(__file__).parent / "fixtures"

@@ -201,3 +201,20 @@ def test_x_y_differences_are_not_flagged() -> None:
     ])
     report = diff(android, ios)
     assert report.findings == ()
+
+
+def test_unmeasured_element_is_not_reported_missing() -> None:
+    """An element declared on both platforms but without coordinates on one
+    (lumo-render `ast-unresolved`) exists there; parity must not call it missing."""
+    from lumo.parity.core import diff
+    from lumo.theory.core import layout_from_dict
+
+    android = layout_from_dict({"screen": {"width": 411, "height": 891, "unit": "dp"}, "elements": [
+        {"id": "cta", "role": "primary_action", "x": 24, "y": 800, "w": 363, "h": 56},
+    ]})
+    ios = layout_from_dict({"screen": {"width": 393, "height": 852, "unit": "pt"}, "elements": [
+        {"id": "cta", "role": "primary_action", "source": "ast-unresolved", "x": None, "y": None, "w": None, "h": None},
+    ]})
+    assert ios.unresolved_ids == frozenset({"cta"})
+    checks = [f.check for f in diff(android, ios).findings]
+    assert "component_missing_on_ios" not in checks
