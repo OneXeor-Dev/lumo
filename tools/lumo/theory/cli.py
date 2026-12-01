@@ -28,14 +28,14 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from lumo.theory.core import Layout, Screen, check_layout, layout_from_dict
+from lumo.theory.core import Layout, check_layout, layout_from_dict
 
 
-def _load_layout(source: str) -> Layout:
+def _load_layout(source: str, unit: Literal["dp", "pt"] | None = None) -> Layout:
     raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
-    return layout_from_dict(json.loads(raw))
+    return layout_from_dict(json.loads(raw), unit=unit)
 
 
 def _print_human(report: Any) -> None:
@@ -99,8 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Override the screen unit before checks. `android` forces dp + "
             "48dp Material tap target; `ios` forces pt + 44pt Apple HIG. "
-            "Without this flag we trust the layout JSON's `screen.unit` "
-            "field."
+            "Without this flag the layout JSON must set `screen.unit`."
         ),
     )
 
@@ -109,9 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "check":
         if args.from_dir:
             return _run_from_dir(args.from_dir, json_output=args.json, platform=args.platform)
-        layout = _load_layout(args.layout)
-        if args.platform:
-            layout = _override_platform(layout, args.platform)
+        try:
+            layout = _load_layout(args.layout, _platform_unit(args.platform))
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         report = check_layout(layout)
         if args.json:
             _print_json(report)
@@ -122,17 +123,12 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-def _override_platform(layout: Layout, platform: str) -> Layout:
-    """Rebuild a Layout with a forced unit per the user's --platform flag.
-
-    Coordinates are NOT scaled — we trust that dp and pt are physically
-    equal on screen (which they are, both density-independent). Only
-    the unit label changes, which in turn drives `Screen.min_tap_target`
-    via `unit == "dp"` returning 48dp vs `"pt"` returning 44pt.
-    """
-    unit: Any = "dp" if platform == "android" else "pt"
-    new_screen = Screen(width=layout.screen.width, height=layout.screen.height, unit=unit)
-    return Layout(screen=new_screen, elements=layout.elements, source=layout.source)
+def _platform_unit(platform: str | None) -> Literal["dp", "pt"] | None:
+    """--platform as a unit. dp and pt are both density-independent, so
+    coordinates are not scaled; only the tap-target minimum changes."""
+    if platform is None:
+        return None
+    return "dp" if platform == "android" else "pt"
 
 
 def _run_from_dir(dir_path: str, *, json_output: bool, platform: str | None = None) -> int:
@@ -154,12 +150,10 @@ def _run_from_dir(dir_path: str, *, json_output: bool, platform: str | None = No
     for f in files:
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
-            layout = layout_from_dict(data)
+            layout = layout_from_dict(data, unit=_platform_unit(platform))
         except (KeyError, ValueError) as exc:
             print(f"SKIP  {f.name}: {exc}", file=sys.stderr)
             continue
-        if platform:
-            layout = _override_platform(layout, platform)
         report = check_layout(layout)
         if json_output:
             aggregated.append({

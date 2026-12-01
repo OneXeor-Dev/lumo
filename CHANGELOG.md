@@ -7,6 +7,14 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Layouts must say their platform.** A layout JSON without
+  `screen.unit` (`pt` iOS / `dp` Android) is rejected with a clear error
+  in `lumo-theory`, `lumo-parity` and MCP, instead of silently checking it
+  as Android (48dp minimum). `lumo-theory --platform ios|android` still
+  supplies it.
+
 ## [0.2.4] — 2026-12-01
 
 ### Changed
