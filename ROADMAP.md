@@ -109,9 +109,9 @@ Goal: `npx @onexeor/lumo init` works end-to-end with four demonstrable tools (wc
 | # | Tool | Status | Notes |
 |---|------|--------|-------|
 | 1 | `wcag_validator` | ✅ Shipped | W3C luminance formula + OKLCH auto-correct that preserves chroma and hue. 28 tests against WebAIM / Material / Apple anchors. |
-| 2 | `theory_check` | ✅ Shipped | Fitts (undersized + relative difficulty for primary), Hick overload, Gestalt proximity (v0.2.1 nested-container skip), reach rules, color contrast (v0.2.2, AA/AAA via lumo-wcag, text-only). Nielsen heuristics intentionally not in the tool (not reliably numeric). |
+| 2 | `theory_check` | ✅ Shipped | Fitts (undersized + relative difficulty for primary), Hick overload, Gestalt proximity (v0.2.1 nested-container skip), reach rules, color contrast (v0.2.2; v0.2.3: AA only, text size aware). Nielsen heuristics intentionally not in the tool (not reliably numeric). |
 | 3 | `platform_parity` | ✅ Shipped | Android (dp) vs iOS (pt) diff. Component presence, sizing diff, design-system token validation. Platform-specific defaults whitelisted (44 pt vs 48 dp etc.). 14 tests. |
-| 4 | `mcp_server` | ✅ Shipped | Stdio MCP server (`lumo-mcp`) exposing every Lumo tool to Claude Code, Cursor, Continue, Aider, Goose, Zed, Codex. As of v0.2.2 it registers 11 functions (`lumo_wcag_check`, `lumo_wcag_fix`, `lumo_theory_check`, `lumo_parity_diff`, `lumo_source_check_compose`, `lumo_source_check_swiftui`, `lumo_audit_scan`, `lumo_figma_diff`, `lumo_figma_render`, `lumo_render_compose`, `lumo_render_swiftui`) with registration + wrapper-parity tests for each. |
+| 4 | `mcp_server` | ✅ Shipped | Stdio MCP server (`lumo-mcp`) exposing every Lumo tool to Claude Code, Cursor, Continue, Aider, Goose, Zed, Codex. As of v0.2.3 it registers 12 functions (`lumo_wcag_check`, `lumo_wcag_fix`, `lumo_theory_check`, `lumo_parity_diff`, `lumo_source_check_compose`, `lumo_source_check_swiftui`, `lumo_audit_scan`, `lumo_figma_diff`, `lumo_figma_render`, `lumo_render_compose`, `lumo_render_swiftui`, `lumo_spec_check`) with registration + wrapper-parity tests for each. |
 
 ### Distribution (five install paths, all wired up)
 
@@ -281,7 +281,7 @@ works but doesn't change what Lumo can answer.
    multi-file (0.2.0) we target **≥ 60 %**; the last gap remains the
    runtime values `snapshot_input` covers.
 
-8. **`lumo-spec` — design vs. requirements check.** ⏳ next (target 0.3.0).
+8. **`lumo-spec` — design vs. requirements check.** Phase 1 (Markdown source + LLM round-trip, CLI + MCP) ✅ shipped in 0.2.3; Confluence / Jira sources ⏳ next.
    The first missing piece for a complete design audit: today
    `lumo-figma render` answers "does this layout obey the
    cognitive-science rules" and `lumo-figma diff` answers "do tokens

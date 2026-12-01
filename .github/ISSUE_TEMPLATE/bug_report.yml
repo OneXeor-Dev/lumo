@@ -14,7 +14,7 @@ body:
     attributes:
       label: Versions
       description: Output of `lumo --version` and `pip show lumo-mobile | head -2`.
-      placeholder: "@onexeor/lumo 0.2.2 / lumo-mobile 0.2.2"
+      placeholder: "@onexeor/lumo 0.2.3 / lumo-mobile 0.2.3"
     validations:
       required: true
 

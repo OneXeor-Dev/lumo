@@ -7,6 +7,8 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-01
+
 ### Added
 
 - **Design dogfood fixes (0.2.3).** `lumo-figma render` + `lumo-theory`
@@ -98,6 +100,8 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **MCP: `lumo_spec_check`** exposes `lumo-spec` (Markdown spec text in,
+  same JSON envelope as the CLI). The MCP server now registers 12 tools.
 - **`mcp` pinned to `<2`.** `mcp` 2.x renamed `FastMCP`; a fresh
   install of 0.2.2 pulls 2.x and `lumo-mcp` fails to import.
 - **SKILL.md → Touch targets section** clarified: the 48dp / 44pt

@@ -28,14 +28,17 @@ class MarkdownSource:
         except FileNotFoundError as exc:
             raise FileNotFoundError(f"spec file not found: {identifier}") from exc
 
-        match = _H1.search(text)
-        title = match.group(1).strip() if match else path.name
+        return markdown_document(text, source_id=str(path), fallback_title=path.name)
 
-        return SpecDocument(
-            source_type="markdown",
-            source_id=str(path),
-            title=title,
-            markdown=text,
-            fetched_at=datetime.now(timezone.utc),
-            raw_url=None,
-        )
+
+def markdown_document(text: str, *, source_id: str, fallback_title: str) -> SpecDocument:
+    """Wrap Markdown text in a SpecDocument (title = first H1)."""
+    match = _H1.search(text)
+    return SpecDocument(
+        source_type="markdown",
+        source_id=source_id,
+        title=match.group(1).strip() if match else fallback_title,
+        markdown=text,
+        fetched_at=datetime.now(timezone.utc),
+        raw_url=None,
+    )

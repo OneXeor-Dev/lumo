@@ -51,7 +51,8 @@ Zed, Codex, or Claude Code with MCP enabled), the same tools are
 also exposed as MCP functions: `lumo_wcag_check`, `lumo_wcag_fix`,
 `lumo_theory_check`, `lumo_parity_diff`, `lumo_source_check_compose`,
 `lumo_source_check_swiftui`, `lumo_audit_scan`, `lumo_figma_diff`,
-`lumo_figma_render`, `lumo_render_compose`, `lumo_render_swiftui`.
+`lumo_figma_render`, `lumo_render_compose`, `lumo_render_swiftui`,
+`lumo_spec_check`.
 Prefer the MCP function over spawning a Bash subprocess when available
 — the structured response is already JSON and the user does not see
 noisy command output.
@@ -936,6 +937,26 @@ OK  no theory_check findings.
 Exit codes: `0` on a successful render with at least one element,
 `2` on auth / API / argument errors or an empty subtree.
 
+### `lumo-spec` — spec vs layout (LLM)
+
+When to invoke: the user has a product spec (Markdown) and a layout, and
+asks whether the screen does what the spec asks.
+
+```bash
+lumo-spec check --layout screen.json --spec ./prd.md [--json] [--model <id>] [--severity-floor medium]
+```
+
+- Needs `pip install lumo-mobile[spec]` and `LUMO_ANTHROPIC_API_KEY`
+  (or `ANTHROPIC_API_KEY`); `LUMO_ANTHROPIC_BASE_URL` / `--base-url` for
+  an Anthropic-compatible gateway. Default model `claude-haiku-5-5`.
+- Finding ids: `missing_required_element`, copy mismatch, extra element
+  (see `docs/design/spec-check/03-outputs.md`). Every finding carries a
+  verbatim `evidence` quote from the spec and `confidence`; findings whose
+  quote is not in the spec are dropped. `source` is always `llm-derived`.
+- Layouts from `lumo-figma render` carry `text` (visible characters) —
+  the check compares real copy, not layer names.
+- Exit codes: `0` no findings, `1` findings, `2` input / API error.
+
 ## Decision Tree
 
 | User request shape | Action |
@@ -955,6 +976,7 @@ Exit codes: `0` on a successful render with at least one element,
 | "Does the code match Figma" / "what tokens are missing from the design system" / "is `spacing/lg` actually used" | `lumo-figma diff --file-key <key> --root .` (after `export FIGMA_TOKEN=…`). Matches by value, not name — so a token with a different code name still counts as matched. Treat `unused_in_code` as candidates for review (theme indirection is invisible here), and `missing_from_figma` as promotion candidates. |
 | "Audit this Figma design BEFORE code ships" / "is this Figma frame Fitts-friendly" / "check tap targets in this Figma" | `lumo-figma render --file-key <key> --node-id <id> --out screen.json` then `lumo-theory check --layout screen.json`. Produces `source: "measured"` — highest honesty. Don't ask the user to hand-build a layout JSON when they have the Figma file. |
 | "Compare iOS vs Android Figma frames" | `lumo-figma render` each frame → `lumo-parity diff` the two JSONs. No code required. |
+| "Does this screen match the spec / PRD / ticket?" | `lumo-spec check --layout screen.json --spec prd.md` (layout from `lumo-figma render` or `lumo-render`). The only LLM step: report findings with their verbatim `evidence` quote and `confidence`. |
 
 ## Output Format Contract
 
