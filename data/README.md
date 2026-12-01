@@ -2,7 +2,7 @@
 
 Placeholder directory.
 
-As of v0.2.4 the rules used by Lumo tools (touch-target thresholds,
+As of v0.2.5 the rules used by Lumo tools (touch-target thresholds,
 animation ranges, platform-specific defaults, parity whitelists, default
 spacing / radius scales) still live **inline** in each tool's source
 code:
