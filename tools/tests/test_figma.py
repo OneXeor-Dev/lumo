@@ -422,7 +422,7 @@ def test_render_emits_measured_source_on_every_element() -> None:
              "absoluteBoundingBox": {"x": 24, "y": 80, "width": 363, "height": 32}},
         ],
     )
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     assert all(e.source == "measured" for e in report.elements)
 
 
@@ -435,7 +435,7 @@ def test_render_coordinates_are_relative_to_root_frame() -> None:
         ],
     )
     # Root frame is at (0,0) — child should keep its 24/80.
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     title = report.elements[0]
     assert title.x == 24.0
     assert title.y == 80.0
@@ -454,7 +454,7 @@ def test_render_translates_when_root_is_not_at_origin() -> None:
             ],
         }}}
     }
-    report = _parse_node_layout_payload(payload, "5:1")
+    report = _parse_node_layout_payload(payload, "5:1", unit="dp")
     btn = report.elements[0]
     # 516 - 500 = 16, 280 - 200 = 80
     assert btn.x == 16.0
@@ -466,7 +466,7 @@ def test_render_role_heuristic_button() -> None:
         {"id": "1:24", "name": "btn_continue", "type": "INSTANCE",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 100, "height": 56}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "primary_action"
 
 
@@ -475,7 +475,7 @@ def test_render_role_heuristic_text() -> None:
         {"id": "1:24", "name": "Welcome", "type": "TEXT",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 100, "height": 24}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "text"
 
 
@@ -484,7 +484,7 @@ def test_render_role_heuristic_icon_square_vector() -> None:
         {"id": "1:24", "name": "chevron", "type": "VECTOR",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 24, "height": 24}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "icon"
 
 
@@ -493,7 +493,7 @@ def test_render_role_heuristic_input_prefix() -> None:
         {"id": "1:24", "name": "input_email", "type": "FRAME",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 343, "height": 48}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "input"
 
 
@@ -502,7 +502,7 @@ def test_render_role_heuristic_decorative_fallback() -> None:
         {"id": "1:24", "name": "background_blob", "type": "GROUP",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 200, "height": 200}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "decorative"
 
 
@@ -511,7 +511,7 @@ def test_render_sanitises_layer_name_to_element_id() -> None:
         {"id": "1:24", "name": "Btn / Continue", "type": "INSTANCE",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 100, "height": 56}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.id == "btn_continue"
 
 
@@ -522,7 +522,7 @@ def test_render_id_collisions_get_suffix() -> None:
         {"id": "1:25", "name": "Item", "type": "FRAME",
          "absoluteBoundingBox": {"x": 0, "y": 60, "width": 100, "height": 56}},
     ])
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     ids = [e.id for e in report.elements]
     assert ids[0] == "item"
     assert ids[1] == "item_2"
@@ -535,7 +535,7 @@ def test_render_skips_hidden_layers() -> None:
         {"id": "1:25", "name": "Hidden", "type": "TEXT", "visible": False,
          "absoluteBoundingBox": {"x": 0, "y": 30, "width": 100, "height": 20}},
     ])
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     ids = {e.id for e in report.elements}
     assert "visible" in ids
     assert "hidden" not in ids
@@ -553,7 +553,7 @@ def test_render_skips_nodes_with_null_bbox() -> None:
               "absoluteBoundingBox": {"x": 10, "y": 30, "width": 50, "height": 20}},
          ]},
     ])
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     ids = {e.id for e in report.elements}
     assert "ok" in ids
     assert "skipme" not in ids
@@ -563,7 +563,7 @@ def test_render_skips_nodes_with_null_bbox() -> None:
 
 def test_render_screen_size_falls_back_to_frame_dims() -> None:
     payload = _figma_nodes_payload("1:23", frame_w=393, frame_h=852)
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     assert report.screen_width == 393.0
     assert report.screen_height == 852.0
 
@@ -571,7 +571,7 @@ def test_render_screen_size_falls_back_to_frame_dims() -> None:
 def test_render_screen_size_explicit_override() -> None:
     payload = _figma_nodes_payload("1:23", frame_w=1440, frame_h=900)
     report = _parse_node_layout_payload(
-        payload, "1:23", screen_width=411, screen_height=891,
+        payload, "1:23", screen_width=411, screen_height=891, unit="dp",
     )
     assert report.screen_width == 411.0
     assert report.screen_height == 891.0
@@ -580,7 +580,7 @@ def test_render_screen_size_explicit_override() -> None:
 def test_render_raises_on_missing_node_in_response() -> None:
     payload = {"nodes": {}}
     with pytest.raises(FigmaApiError) as exc:
-        _parse_node_layout_payload(payload, "9:99")
+        _parse_node_layout_payload(payload, "9:99", unit="dp")
     assert "9:99" in str(exc.value)
 
 
@@ -591,7 +591,7 @@ def test_render_raises_on_root_without_bbox() -> None:
         "children": [],
     }}}}
     with pytest.raises(FigmaApiError) as exc:
-        _parse_node_layout_payload(payload, "1:23")
+        _parse_node_layout_payload(payload, "1:23", unit="dp")
     assert "absoluteBoundingBox" in str(exc.value)
 
 
@@ -604,7 +604,7 @@ def test_render_container_propagates_to_children() -> None:
               "absoluteBoundingBox": {"x": 0, "y": 800, "width": 103, "height": 56}},
          ]},
     ])
-    report = _parse_node_layout_payload(payload, "1:23")
+    report = _parse_node_layout_payload(payload, "1:23", unit="dp")
     home = next(e for e in report.elements if e.id == "nav_home")
     assert home.container == "bottom_nav" and home.group is None
 
@@ -624,7 +624,7 @@ def test_fetch_node_layout_via_mock_http(monkeypatch: pytest.MonkeyPatch) -> Non
     transport = httpx.MockTransport(handler)
     client = httpx.Client(transport=transport)
     monkeypatch.setenv("FIGMA_TOKEN", "tok")
-    report = fetch_node_layout("abc", "1:23", http_client=client)
+    report = fetch_node_layout("abc", "1:23", unit="dp", http_client=client)
     assert report.screen_width == 411.0
     assert report.elements[0].id == "title"
 
@@ -650,7 +650,7 @@ def test_mcp_figma_render_wrapper_matches_direct_call(
             payload, nid, screen_width=screen_width, screen_height=screen_height, unit=unit,
         ),
     )
-    out = server_module.lumo_figma_render(file_key="abc", node_id="1:23")
+    out = server_module.lumo_figma_render(file_key="abc", node_id="1:23", unit="dp")
     assert out["screen"]["width"] == 411
     assert out["elements"][0]["id"] == "btn_login"
     assert out["elements"][0]["role"] == "primary_action"
@@ -667,10 +667,10 @@ def test_mcp_figma_render_normalises_node_id_dash_to_colon(
 
     def fake(file_key: str, node_id: str, *, screen_width=None, screen_height=None, unit=None):
         seen_ids.append(node_id)
-        return _parse_node_layout_payload(payload, node_id)
+        return _parse_node_layout_payload(payload, node_id, unit="dp")
 
     monkeypatch.setattr(server_module, "figma_fetch_node_layout", fake)
-    server_module.lumo_figma_render(file_key="abc", node_id="1-23")
+    server_module.lumo_figma_render(file_key="abc", node_id="1-23", unit="dp")
     assert seen_ids == ["1:23"]
 
 
@@ -679,16 +679,40 @@ def test_mcp_figma_render_normalises_node_id_dash_to_colon(
 # ============================================================================
 
 
-def test_role_button_decorative_under_32dp_not_primary_action() -> None:
-    """A layer named 'button_3' that's only 16dp tall is not a tap target —
-    it's decoration. Must NOT trip primary_action / Fitts.
-    """
+def test_small_button_is_still_a_button() -> None:
+    """Size never decides the role: a 16dp layer named `button_3` is a
+    button, and the tap-target check is what reports it as too small."""
     payload = _figma_nodes_payload("1:23", children=[
         {"id": "1:24", "name": "button_3", "type": "FRAME",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 86, "height": 16}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
-    assert e.role != "primary_action", f"expected non-button role, got {e.role}"
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
+    assert e.role == "primary_action"
+
+
+def test_glyph_inside_a_button_is_part_of_it() -> None:
+    """The 16dp decoration case the old 32dp gate guarded: a glyph named
+    like a button inside a real button is a part of that button."""
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "btn_save", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 800, 379, 48),
+         "children": [{"id": "1:25", "name": "button_icon", "type": "INSTANCE",
+                       "absoluteBoundingBox": _bbox(24, 816, 16, 16)}]},
+    ])
+    els = {e.id: e for e in _parse_node_layout_payload(payload, "1:23", unit="dp").elements}
+    assert els["btn_save"].role == "primary_action"
+    assert els["button_icon"].role == "decorative"
+
+
+def test_input_needs_text_field_or_input_word() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Info field label", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 100, 200, 20)},
+        {"id": "1:25", "name": "ValueTextField", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 200, 200, 48)},
+        {"id": "1:26", "name": "Search Input", "type": "INSTANCE", "absoluteBoundingBox": _bbox(16, 300, 200, 48)},
+    ])
+    els = {e.id: e for e in _parse_node_layout_payload(payload, "1:23", unit="dp").elements}
+    assert els["info_field_label"].role == "decorative"
+    assert els["valuetextfield"].role == "input"
+    assert els["search_input"].role == "input"
 
 
 def test_role_button_borderline_44dp_still_primary_action() -> None:
@@ -700,7 +724,7 @@ def test_role_button_borderline_44dp_still_primary_action() -> None:
         {"id": "1:24", "name": "btn_submit", "type": "INSTANCE",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 343, "height": 44}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "primary_action"
 
 
@@ -713,7 +737,7 @@ def test_role_loose_button_substring_no_longer_matches() -> None:
         {"id": "1:24", "name": "flutterbutton_2", "type": "FRAME",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 380, "height": 32}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role != "primary_action"
 
 
@@ -726,7 +750,7 @@ def test_role_instance_with_button_substring_still_matches() -> None:
         {"id": "1:24", "name": "PrimaryCTA", "type": "INSTANCE",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 343, "height": 56}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "primary_action"
 
 
@@ -739,7 +763,7 @@ def test_role_strict_btn_prefix_still_works() -> None:
         {"id": "1:24", "name": "btn_continue", "type": "FRAME",
          "absoluteBoundingBox": {"x": 0, "y": 0, "width": 343, "height": 48}},
     ])
-    e = _parse_node_layout_payload(payload, "1:23").elements[0]
+    e = _parse_node_layout_payload(payload, "1:23", unit="dp").elements[0]
     assert e.role == "primary_action"
 
 
@@ -771,7 +795,7 @@ def test_text_element_picks_up_fg_and_inherited_bg() -> None:
             }],
         }}}
     }
-    report = _parse_node_layout_payload(payload, "1:1")
+    report = _parse_node_layout_payload(payload, "1:1", unit="dp")
     t = report.elements[0]
     assert t.fg == "#1A1A1A"
     assert t.bg == "#FFFFFF"
@@ -796,7 +820,7 @@ def test_text_inherits_bg_from_nearest_filled_ancestor_not_root() -> None:
             }],
         }}}
     }
-    report = _parse_node_layout_payload(payload, "1:1")
+    report = _parse_node_layout_payload(payload, "1:1", unit="dp")
     label = next(e for e in report.elements if e.id == "label")
     assert label.fg == "#000000"
     assert label.bg == "#F0F0F0"  # card, not the white root
@@ -817,7 +841,7 @@ def test_gradient_or_image_fill_returns_no_color() -> None:
             }],
         }}}
     }
-    report = _parse_node_layout_payload(payload, "1:1")
+    report = _parse_node_layout_payload(payload, "1:1", unit="dp")
     t = report.elements[0]
     assert t.fg == "#1A1A1A"
     assert t.bg is None  # root fill was a gradient, not exposed
@@ -843,7 +867,7 @@ def test_transparent_fill_below_threshold_is_skipped() -> None:
             }],
         }}}
     }
-    report = _parse_node_layout_payload(payload, "1:1")
+    report = _parse_node_layout_payload(payload, "1:1", unit="dp")
     t = next(e for e in report.elements if e.id == "t")
     # bg comes from white root because the 0.1-alpha overlay was skipped
     assert t.bg == "#FFFFFF"
@@ -864,7 +888,7 @@ def test_non_text_element_records_bg_not_fg() -> None:
             }],
         }}}
     }
-    report = _parse_node_layout_payload(payload, "1:1")
+    report = _parse_node_layout_payload(payload, "1:1", unit="dp")
     card = report.elements[0]
     assert card.fg is None
     assert card.bg == "#F0F0F0"
@@ -880,7 +904,7 @@ def _bbox(x: float, y: float, w: float, h: float) -> dict[str, float]:
 
 
 def _by_id(payload: dict[str, Any], node_id: str = "1:23", **kw: Any) -> dict[str, Any]:
-    report = _parse_node_layout_payload(payload, node_id, **kw)
+    report = _parse_node_layout_payload(payload, node_id, **{"unit": "dp", **kw})
     return {e.id: e for e in report.elements}
 
 
@@ -1040,10 +1064,11 @@ def test_target_wrapping_one_inner_component_stays_one_target() -> None:
     assert els["list_item_content"].role == "decorative"
 
 
-@pytest.mark.parametrize("width", [402, 390, 411, 360])
-def test_unit_is_dp_unless_given_whatever_the_frame_width(width: float) -> None:
-    payload = _figma_nodes_payload("1:23", frame_w=width)
-    assert _parse_node_layout_payload(payload, "1:23").unit == "dp"
+def test_unit_is_required() -> None:
+    """A frame width does not tell the platform: the caller must say it."""
+    payload = _figma_nodes_payload("1:23", frame_w=402)
+    with pytest.raises(TypeError):
+        _parse_node_layout_payload(payload, "1:23")  # type: ignore[call-arg]
     assert _parse_node_layout_payload(payload, "1:23", unit="pt").unit == "pt"
 
 
@@ -1067,3 +1092,26 @@ def test_tab_bar_and_nav_bar_names_are_not_items() -> None:
     els = _by_id(payload)
     assert els["nav_bar"].role == "decorative" and els["tab_bar"].role == "decorative"
     assert els["nav_home"].role == "nav_item"
+
+
+def test_word_anchors_work_at_the_end_of_a_layer_name() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Tab", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 800, 100, 50)},
+    ])
+    assert _by_id(payload)["tab"].role == "nav_item"
+
+
+def test_tap_target_carries_its_frame_as_hit_area() -> None:
+    from lumo.theory.core import check_layout, layout_from_dict
+
+    payload = _figma_nodes_payload("1:23", frame_w=402, children=[
+        {"id": "1:24", "name": "Close Button", "type": "INSTANCE", "absoluteBoundingBox": _bbox(340, 60, 32, 32)},
+        {"id": "1:25", "name": "Title", "type": "TEXT", "absoluteBoundingBox": _bbox(16, 60, 200, 32)},
+    ])
+    report = _parse_node_layout_payload(payload, "1:23", unit="pt")
+    els = {e.id: e for e in report.elements}
+    assert (els["close_button"].hit_w, els["close_button"].hit_h) == (32.0, 32.0)
+    assert els["title"].hit_w is None
+    findings = check_layout(layout_from_dict(report.to_dict())).findings
+    small = [f for f in findings if f.check == "fitts_undersized_target"]
+    assert [(f.elements, f.severity) for f in small] == [(("close_button",), "high")]

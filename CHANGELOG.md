@@ -7,6 +7,32 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **`lumo-figma render --unit` is required** (CLI and MCP). A frame width
+  does not tell the platform; the old `dp` default checked iOS frames
+  against the 48dp Material minimum.
+- **Figma tap targets carry `hit_w` / `hit_h`** = their own frame, the
+  designed touch area. Tap-target findings on Figma layouts are now
+  definite (high) instead of "verify the touch container in code".
+- **Size no longer decides a role.** The 32dp gate is gone: a small layer
+  named like a button is a button and is reported when too small; a
+  glyph inside a button is still part of that button.
+- **Inputs need `input` as a word or a TextField component** — any name
+  containing "field" (e.g. "Info field label") was an input.
+- **One list of interactive roles** shared by the Figma renderer and the
+  theory checks.
+
+### Fixed
+
+- **`lumo-spec`:** a reply cut at `max_tokens` or refused is reported as
+  such and not retried; a tool call without a `findings` list is an error
+  (it used to read as "layout satisfies spec").
+- **Role keywords at the end of a name** (`Tab`, `Search Input`) now match
+  (layer and component names were joined with a space that broke anchors).
+- **npm package metadata:** `bin` path and `repository.url` in the form
+  npm expects (no publish-time auto-corrections).
+
 ## [0.2.3] — 2026-12-01
 
 ### Added

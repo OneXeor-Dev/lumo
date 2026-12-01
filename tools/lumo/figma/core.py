@@ -47,6 +47,7 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from lumo.render.core import Element, RenderReport
+from lumo.theory.core import INTERACTIVE_ROLES
 
 FIGMA_API_BASE = "https://api.figma.com/v1"
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -735,8 +736,9 @@ _FIGMA_LIST_ITEM_RE = re.compile(r"list_?item|(^|_)cell(_|\d|$)")
 _FIGMA_TAB_RE = re.compile(r"(^|_)tab(?!_?bar)(_|\d|$)|(^|_)nav_(?!bar)")
 # Icon fonts draw glyphs as TEXT nodes (Material Symbols ligatures).
 _FIGMA_ICON_FONT_RE = re.compile(r"symbols|icons|awesome", re.IGNORECASE)
+# Text inputs: TextField / text_field components, or `input` as a word.
+_FIGMA_INPUT_RE = re.compile(r"text_?field|(^|_)input(_|\d|$)")
 
-_INTERACTIVE_ROLES = frozenset({"primary_action", "list_item", "nav_item", "input"})
 
 
 def _figma_role(node: Mapping[str, Any], name_lower: str, component_name: str = "") -> str:
@@ -751,16 +753,13 @@ def _figma_role(node: Mapping[str, Any], name_lower: str, component_name: str = 
     them all as undersized tap targets. A tap target now needs an
     interactive keyword in its layer name or its main component name.
 
-    `primary_action` keeps the 0.2.1 32dp gate: anything smaller is
-    decoration (`button_3` 16dp icon), even with a button-like name.
+    Size never decides the role: a small layer named like a button is a
+    button, and the tap-target check reports it if it is too small. A glyph
+    inside a button is a part of that button (`in_target` in the walker).
     """
     ntype = node.get("type", "")
-    bbox = node.get("absoluteBoundingBox") or {}
-    short_side = min(
-        float(bbox.get("width") or 0.0),
-        float(bbox.get("height") or 0.0),
-    )
-    names = f"{name_lower} {component_name}"
+    # `_` joins the two names so word anchors (`(^|_)`, `$`) work on both.
+    names = "_".join(n for n in (name_lower, component_name) if n)
 
     if ntype == "TEXT":
         family = str((node.get("style") or {}).get("fontFamily") or "")
@@ -776,9 +775,9 @@ def _figma_role(node: Mapping[str, Any], name_lower: str, component_name: str = 
         bool(_FIGMA_BUTTON_RE.search(names)) if ntype == "INSTANCE"
         else name_lower.startswith(("btn_", "button_")) or name_lower == "button"
     )
-    if looks_like_button and short_side >= 32.0:
+    if looks_like_button:
         return "primary_action"
-    if name_lower.startswith("input_") or "field" in names:
+    if name_lower.startswith("input_") or _FIGMA_INPUT_RE.search(names):
         return "input"
     if name_lower.startswith("icon_") or (
         ntype == "VECTOR" and _is_square(node)
@@ -952,9 +951,9 @@ def _walk_figma_tree(
         role = "decorative" if is_root else candidate_role(node)
         # Inside a tap target, layers (background, glyph, label, a nested
         # wrapper component) are parts of that one target.
-        if in_target and role in _INTERACTIVE_ROLES:
+        if in_target and role in INTERACTIVE_ROLES:
             role = "decorative"
-        is_target = role in _INTERACTIVE_ROLES
+        is_target = role in INTERACTIVE_ROLES
         if not is_root and ntype in _FIGMA_RENDERABLE_TYPES:
             bbox = node.get("absoluteBoundingBox")
             if bbox is None:
@@ -996,6 +995,9 @@ def _walk_figma_tree(
                     text=node.get("characters") if ntype == "TEXT" else None,
                     font_size=_style_number(node, "fontSize") if ntype == "TEXT" else None,
                     font_weight=_style_number(node, "fontWeight") if ntype == "TEXT" else None,
+                    # A tap target's own frame is its designed touch area.
+                    hit_w=float(bbox["width"]) if is_target else None,
+                    hit_h=float(bbox["height"]) if is_target else None,
                 ))
 
         # Container id passed to children. Layer names repeat (`icon`,
@@ -1042,6 +1044,8 @@ def _walk_figma_tree(
             text=e.text,
             font_size=e.font_size,
             font_weight=e.font_weight,
+            hit_w=e.hit_w,
+            hit_h=e.hit_h,
         )
         for e in elements
     )
@@ -1062,7 +1066,7 @@ def fetch_node_layout(
     token: str | None = None,
     screen_width: float | None = None,
     screen_height: float | None = None,
-    unit: Literal["dp", "pt"] | None = None,
+    unit: Literal["dp", "pt"],
     http_client: httpx.Client | None = None,
 ) -> RenderReport:
     """Hit Figma's `/v1/files/{file_key}/nodes?ids={node_id}` endpoint
@@ -1073,9 +1077,9 @@ def fetch_node_layout(
     resolution (e.g. Figma frame is 1440px wide but you want to apply
     `lumo-theory check` at 411dp).
 
-    `unit` is `dp` unless given: a frame's width does not tell the
-    platform (393 and 320 are both iPhone and Android widths), so the
-    caller states it (`pt` applies the 44pt HIG tap target).
+    `unit` is required: a frame's width does not tell the platform (393
+    and 320 are both iPhone and Android widths). `pt` applies the 44pt HIG
+    tap target, `dp` the 48dp Material one.
 
     Returns a `RenderReport` with `source: "measured"` on every element.
     """
@@ -1096,7 +1100,7 @@ def _parse_node_layout_payload(
     *,
     screen_width: float | None = None,
     screen_height: float | None = None,
-    unit: Literal["dp", "pt"] | None = None,
+    unit: Literal["dp", "pt"],
 ) -> RenderReport:
     """Pure transform from a Figma `/nodes` response to RenderReport.
 
@@ -1128,7 +1132,7 @@ def _parse_node_layout_payload(
     return RenderReport(
         screen_width=width,
         screen_height=screen_height if screen_height is not None else screen_dims["height"],
-        unit=unit or "dp",
+        unit=unit,
         elements=elements,
     )
 

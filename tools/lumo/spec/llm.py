@@ -159,6 +159,11 @@ class LLMError(RuntimeError):
     """Raised on unrecoverable LLM failure (after the single retry)."""
 
 
+class LLMStopError(LLMError):
+    """The model ended without the tool call (max_tokens, refusal); retrying
+    the same request would stop the same way."""
+
+
 class Caller(Protocol):
     def call(self, system: list[dict[str, Any]], user: str, model: str) -> LLMResult: ...
 
@@ -204,6 +209,10 @@ class AnthropicCaller:
             tools=cast("Any", [EMIT_FINDINGS_TOOL]),
             messages=[{"role": "user", "content": user}],
         )
+        stop = getattr(resp, "stop_reason", None)
+        if stop in ("max_tokens", "refusal"):
+            # Not retried: the same request stops the same way.
+            raise LLMStopError(f"model stopped with stop_reason={stop!r} before emitting findings")
         findings = _extract_tool_input(resp)
         usage = getattr(resp, "usage", None)
         return LLMResult(
@@ -218,9 +227,9 @@ def _extract_tool_input(resp: Any) -> list[dict[str, Any]]:
     for block in getattr(resp, "content", []):
         if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == "emit_findings":
             data = block.input
-            findings = data.get("findings", []) if isinstance(data, dict) else []
+            findings = data.get("findings") if isinstance(data, dict) else None
             if not isinstance(findings, list):
-                raise LLMError("model returned a non-list 'findings'")
+                raise LLMError("emit_findings input has no 'findings' list")
             return findings
     raise LLMError("model did not call emit_findings")
 
@@ -251,6 +260,8 @@ def run_llm(
     for _ in range(2):
         try:
             return caller.call(system, user, model)
+        except LLMStopError:
+            raise
         except LLMError as exc:
             last_exc = exc
     raise LLMError(f"LLM call failed after retry: {last_exc}")

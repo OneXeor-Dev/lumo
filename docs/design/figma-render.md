@@ -14,7 +14,7 @@ itself good?**" — the design lives in Figma, not in source code, and
 the AST evaluator has nothing to walk.
 
 This RFC adds a third front-end to the render pipeline:
-`lumo-figma render --file-key X --node-id Y` hits Figma's REST API,
+`lumo-figma render --file-key X --node-id Y --unit pt|dp` hits Figma's REST API,
 walks the rendered frame tree, and emits the same Lumo layout JSON
 schema — but with `source: "measured"` because Figma gives us the
 actual rendered coordinates, not a guess. Downstream
@@ -164,8 +164,8 @@ for instances, the main component set name):
 3. `list item` / `cell` → `list_item`
 4. INSTANCE with button / btn / cta / fab / chip / switch / toggle /
    checkbox / radio / link in its names, or a frame named `btn_*` /
-   `button*`, shorter side ≥32dp → `primary_action`
-5. `input_*` or `*field*` → `input`
+   `button*` → `primary_action` (size never decides the role)
+5. `input_*`, `input` as a word, or a TextField component → `input`
 6. `icon_*` or type=`VECTOR` with square aspect ratio → `icon`
 7. type=`RECTANGLE`/`VECTOR` → `image`
 8. otherwise → `decorative` (matches existing layout schema enum)
@@ -190,6 +190,7 @@ export FIGMA_TOKEN=figd_…
 lumo-figma render \
   --file-key abc123XYZ \
   --node-id 1:23 \
+  --unit pt \
   --out login.figma.json
 
 # Run cognitive-science checks on it
@@ -220,19 +221,19 @@ without anyone hand-building a JSON.
 
 ```bash
 # Bare render with frame ID
-lumo-figma render --file-key abc123 --node-id 1:23
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt
 
 # From Figma URL (parse file-key + node-id automatically)
-lumo-figma render --url "https://figma.com/file/abc123/...?node-id=1-23"
+lumo-figma render --url "https://figma.com/file/abc123/...?node-id=1-23" --unit pt
 
 # JSON to stdout
-lumo-figma render --file-key abc123 --node-id 1:23 --json
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt --json
 
 # Save to file
-lumo-figma render --file-key abc123 --node-id 1:23 --out login.json
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt --out login.json
 
 # Override screen size (Figma may have non-mobile frame; clamp for theory checks)
-lumo-figma render --file-key abc123 --node-id 1:23 --screen-width 411 --screen-height 891
+lumo-figma render --file-key abc123 --node-id 1:23 --unit pt --screen-width 411 --screen-height 891
 ```
 
 `--screen-width/--screen-height` are optional clamps: by default we

@@ -308,10 +308,10 @@ def main(argv: list[str] | None = None) -> int:
     render.add_argument(
         "--unit",
         choices=["dp", "pt"],
-        default=None,
+        required=True,
         help=(
-            "Layout unit (default dp). Pass pt for an iOS design: it decides the "
-            "tap-target minimum (44pt / 48dp). A frame width does not tell the platform."
+            "Layout unit: pt for an iOS design, dp for Android. Decides the "
+            "tap-target minimum (44pt / 48dp); a frame width does not tell the platform."
         ),
     )
     render.add_argument(

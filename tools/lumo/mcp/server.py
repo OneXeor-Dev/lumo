@@ -548,9 +548,9 @@ def lumo_figma_diff(
 def lumo_figma_render(
     file_key: str,
     node_id: str,
+    unit: Literal["dp", "pt"],
     screen_width: float | None = None,
     screen_height: float | None = None,
-    unit: Literal["dp", "pt"] | None = None,
 ) -> dict[str, Any]:
     """Render a Figma frame to a Lumo layout JSON — `source: "measured"`.
 
@@ -571,7 +571,7 @@ def lumo_figma_render(
     punctuation become underscores). Roles come from keywords in the
     layer name or the main component name: tab / nav → `nav_item`,
     list item / cell → `list_item`, button / btn / cta / chip / switch /
-    link (≥32dp) → `primary_action`, `*field*` → `input`. TEXT nodes →
+    link → `primary_action` (any size), `input` / TextField → `input`. TEXT nodes →
     `text`, or `icon` when set in an icon font (Material Symbols).
     Layers inside a tap target are parts of it, not targets. Each
     element carries `container` (its parent layer frame), never `group`. Users override by renaming layers.
@@ -595,8 +595,8 @@ def lumo_figma_render(
         screen_width: Optional clamp on the root frame width. Default:
                       use Figma's own frame width.
         screen_height: Optional clamp on the root frame height.
-        unit: `dp` (default) or `pt` for an iOS design — decides the
-              44pt / 48dp tap-target minimum.
+        unit: `pt` for an iOS design, `dp` for Android (required) —
+              decides the 44pt / 48dp tap-target minimum.
 
     Returns:
         Dict matching the Lumo layout JSON schema — same shape as

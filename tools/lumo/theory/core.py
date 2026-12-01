@@ -37,6 +37,10 @@ MIN_TAP_TARGET_PT = 44.0
 # scope. Beyond this, decision time grows enough that visual hierarchy or
 # grouping is required. 5 is Material's bottom-nav cap; we flag from 6.
 HICK_EQUAL_WEIGHT_CEILING = 5
+# Roles the user taps. One list for every producer (renderers) and check.
+INTERACTIVE_ROLES = frozenset({
+    "primary_action", "secondary_action", "nav_item", "tab", "list_item", "input", "icon_button",
+})
 # Roles that compete as one decision (buttons, tabs, nav items). List rows
 # and inputs are scanned top to bottom, not chosen among — a 6-row
 # settings list is not a Hick overload.
@@ -126,15 +130,7 @@ class Element:
         return self.hit_w is not None or self.hit_h is not None
 
     def is_interactive(self) -> bool:
-        return self.role in {
-            "primary_action",
-            "secondary_action",
-            "nav_item",
-            "tab",
-            "list_item",
-            "input",
-            "icon_button",
-        }
+        return self.role in INTERACTIVE_ROLES
 
 
 @dataclass(frozen=True)
