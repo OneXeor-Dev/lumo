@@ -7,6 +7,8 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-01
+
 ### Changed
 
 - **Layouts must say their platform.** A layout JSON without

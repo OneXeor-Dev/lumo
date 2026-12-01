@@ -3,7 +3,7 @@
 > Mobile UI/UX design intelligence for AI coding assistants, grounded in
 > cognitive science — not just style guides.
 
-**Status:** v0.2.4 published (alpha — PyPI and npm versions stay in lock-
+**Status:** v0.2.5 published (alpha — PyPI and npm versions stay in lock-
 step). Nine tools work (`lumo-wcag`, `lumo-theory`, `lumo-parity`,
 `lumo-source`, `lumo-audit`, `lumo-figma`, `lumo-render`, `lumo-spec`,
 plus the `lumo-mcp` server), five install paths are live (`npx @onexeor/lumo init`
