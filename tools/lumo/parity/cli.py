@@ -14,31 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from lumo.parity.core import DesignSystemConfig, diff
-from lumo.theory.core import Element, Layout, Screen
+from lumo.theory.cli import layout_from_dict
+from lumo.theory.core import Layout
 
 
 def _load_layout(source: str) -> Layout:
     raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
     data: dict[str, Any] = json.loads(raw)
-    screen = Screen(
-        width=float(data["screen"]["width"]),
-        height=float(data["screen"]["height"]),
-        unit=data["screen"].get("unit", "dp"),
-    )
-    elements = tuple(
-        Element(
-            id=str(e["id"]),
-            role=e["role"],
-            x=float(e["x"]),
-            y=float(e["y"]),
-            w=float(e["w"]),
-            h=float(e["h"]),
-            group=e.get("group"),
-            weight=e.get("weight", "equal"),
-        )
-        for e in data.get("elements", [])
-    )
-    return Layout(screen=screen, elements=elements, source=data.get("source", "description-estimated"))
+    return layout_from_dict(data)
 
 
 def _load_config(path: str) -> DesignSystemConfig:

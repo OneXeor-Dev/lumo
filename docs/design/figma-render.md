@@ -160,7 +160,7 @@ the frame's `x/y` from every child so the root frame sits at `(0, 0)`.
 for instances, the main component set name):
 1. type=`TEXT` → `icon` when set in an icon font (Material Symbols /
    Icons), else `text`
-2. `tab` as a word, `tab_bar`, `bottom_nav`, `nav_*` → `nav_item`
+2. `tab` as a word or `nav_*` (not `tab_bar` / `nav_bar`, which are containers) → `nav_item`
 3. `list item` / `cell` → `list_item`
 4. INSTANCE with button / btn / cta / fab / chip / switch / toggle /
    checkbox / radio / link in its names, or a frame named `btn_*` /
@@ -172,9 +172,9 @@ for instances, the main component set name):
 
 0.2.3 (dogfood on a design-system Figma file, 15 frames): being an
 INSTANCE no longer makes a layer a button; layers inside a tap target are
-not targets; each container is its own group (`_2` suffix on repeated
-names); `enclosed` marks children of filled / stroked containers; TEXT
-elements carry `text`; `screen.unit` is inferred (`pt` for iPhone widths).
+not targets; layer frames are emitted as `container` (`_2` suffix on
+repeated names), never as `group`; TEXT elements carry `text`,
+`font_size`, `font_weight`; `screen.unit` is `dp` unless `--unit` is given.
 
 This is deliberately simple — the user can override by renaming layers
 to match the convention. Document explicitly in SKILL.md.

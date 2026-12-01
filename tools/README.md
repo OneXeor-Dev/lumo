@@ -16,7 +16,7 @@ Eight CLIs ship:
 |---|---|
 | `lumo-wcag check --fg <hex> --bg <hex>` | WCAG AA / AAA contrast verdict using the W3C luminance formula. |
 | `lumo-wcag fix   --fg <hex> --bg <hex>` | OKLCH auto-correct that preserves hue and chroma while pushing the contrast above the threshold. |
-| `lumo-theory check --layout <path>` | Cognitive-science layout checks: Fitts (undersized targets, relative difficulty for primaries), Hick overload, Gestalt proximity (opt-in, `--gestalt`), one-handed reachability. |
+| `lumo-theory check --layout <path>` | Cognitive-science layout checks: Fitts (undersized targets, relative difficulty for primaries), Hick overload, Gestalt proximity, one-handed reachability. |
 | `lumo-parity diff --android <path> --ios <path> [--config <path>]` | Cross-platform diff between Android (dp) and iOS (pt) layouts, with optional design-system token validation. |
 | `lumo-source check --file <path>` | AST-based design-system drift checks for Jetpack Compose and SwiftUI source files. |
 | `lumo-audit scan --root <path>` | Whole-repository aggregation of `lumo-source` findings and measured hardcoded spacing / radius scales. |

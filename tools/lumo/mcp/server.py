@@ -53,8 +53,8 @@ from lumo.source.core import (
     check_compose,
     check_swiftui,
 )
-from lumo.theory.cli import _layout_from_dict as theory_layout_from_dict
-from lumo.theory.core import Element, Layout, Screen, check_layout
+from lumo.theory.cli import layout_from_dict
+from lumo.theory.core import check_layout
 from lumo.wcag.core import auto_correct, check_pair
 
 server = FastMCP("lumo")
@@ -139,7 +139,7 @@ def lumo_wcag_fix(
 
 
 @server.tool()
-def lumo_theory_check(layout: dict[str, Any], gestalt: bool = False) -> dict[str, Any]:
+def lumo_theory_check(layout: dict[str, Any]) -> dict[str, Any]:
     """Run cognitive-science layout checks (Fitts, Hick, Gestalt, reach).
 
     Accepts a layout JSON (same schema as the lumo-theory CLI). Returns
@@ -157,19 +157,13 @@ def lumo_theory_check(layout: dict[str, Any], gestalt: bool = False) -> dict[str
                 `source` (one of measured | code-estimated |
                 description-estimated), and `elements` (list of element
                 dicts with id, role, x, y, w, h, optional group, weight,
-                fg, bg, hit_w, hit_h, enclosed).
-        gestalt: Also run the Gestalt proximity check. Off by default —
-                 it needs `group` fields matching the intended visual
-                 groups; Figma layer groups often do not.
+                fg, bg, hit_w, hit_h, container, font_size, font_weight).
 
     Returns:
         Dict with `source`, `counts_by_severity`, and `findings` list.
     """
-    # Same parser as the CLI: fg/bg (contrast), hit_w/hit_h (tap target)
-    # and `enclosed` used to be dropped here, so MCP callers never got
-    # contrast findings.
-    parsed = theory_layout_from_dict(layout)
-    report = check_layout(parsed, gestalt=gestalt)
+    parsed = layout_from_dict(layout)
+    report = check_layout(parsed)
     return {
         "source": report.source,
         "counts_by_severity": report.counts_by_severity,
@@ -211,29 +205,8 @@ def lumo_parity_diff(
         `counts_by_severity`, and `findings` list.
     """
 
-    def _to_layout(data: dict[str, Any]) -> Layout:
-        screen = Screen(
-            width=float(data["screen"]["width"]),
-            height=float(data["screen"]["height"]),
-            unit=data["screen"].get("unit", "dp"),
-        )
-        elements = tuple(
-            Element(
-                id=str(e["id"]),
-                role=e["role"],
-                x=float(e["x"]),
-                y=float(e["y"]),
-                w=float(e["w"]),
-                h=float(e["h"]),
-                group=e.get("group"),
-                weight=e.get("weight", "equal"),
-            )
-            for e in data.get("elements", [])
-        )
-        return Layout(screen=screen, elements=elements, source=data.get("source", "description-estimated"))
-
-    android_layout = _to_layout(android)
-    ios_layout = _to_layout(ios)
+    android_layout = layout_from_dict(android)
+    ios_layout = layout_from_dict(ios)
 
     ds_config = None
     if config is not None:
@@ -597,8 +570,7 @@ def lumo_figma_render(
     link (≥32dp) → `primary_action`, `*field*` → `input`. TEXT nodes →
     `text`, or `icon` when set in an icon font (Material Symbols).
     Layers inside a tap target are parts of it, not targets. Each
-    container is its own group; `enclosed: true` marks groups drawn
-    inside a filled / stroked container. Users override by renaming layers.
+    element carries `container` (its parent layer frame), never `group`. Users override by renaming layers.
 
     Auth: reads `FIGMA_TOKEN` from the environment. Never accept the
     token via this argument — env-only convention shared with
@@ -619,8 +591,8 @@ def lumo_figma_render(
         screen_width: Optional clamp on the root frame width. Default:
                       use Figma's own frame width.
         screen_height: Optional clamp on the root frame height.
-        unit: `dp` or `pt`. Default: `pt` for iPhone frame widths, `dp`
-              otherwise (decides the 44pt / 48dp tap-target minimum).
+        unit: `dp` (default) or `pt` for an iOS design — decides the
+              44pt / 48dp tap-target minimum.
 
     Returns:
         Dict matching the Lumo layout JSON schema — same shape as

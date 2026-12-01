@@ -88,10 +88,12 @@ class Element:
     # set, the Fitts undersized-target check uses these instead of w/h.
     hit_w: float | None = None
     hit_h: float | None = None
-    # Group sits inside a visible container (fill / stroke). Gestalt
-    # common region: the edge separates it from neighbours, so the
-    # proximity check skips it.
-    enclosed: bool = False
+    # Structural container (e.g. Figma layer frame). Hick uses it as the
+    # choice scope when `group` is absent; Gestalt never reads it.
+    container: str | None = None
+    # Text size / weight in dp/pt. Decide WCAG large text for contrast.
+    font_size: float | None = None
+    font_weight: float | None = None
 
     @property
     def cx(self) -> float:
@@ -339,8 +341,9 @@ def _check_hick(layout: Layout) -> list[Finding]:
     """
     groups: dict[str, list[Element]] = {}
     for el in layout.elements:
-        if el.group and el.role in HICK_CHOICE_ROLES and el.weight == "equal":
-            groups.setdefault(el.group, []).append(el)
+        scope = el.group or el.container
+        if scope and el.role in HICK_CHOICE_ROLES and el.weight == "equal":
+            groups.setdefault(scope, []).append(el)
 
     findings: list[Finding] = []
     for group_id, members in groups.items():
@@ -426,9 +429,7 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
     """
     groups: dict[str, list[Element]] = {}
     for el in layout.elements:
-        # Enclosed groups are separated by their container edge (common
-        # region), not by spacing.
-        if el.group and not el.enclosed:
+        if el.group:
             groups.setdefault(el.group, []).append(el)
 
     findings: list[Finding] = []
@@ -456,10 +457,6 @@ def _check_gestalt_proximity(layout: Layout) -> list[Finding]:
             if _bbox_contains(bbox1, bbox2) or _bbox_contains(bbox2, bbox1):
                 continue
             min_inter = min(_edge_gap(a, b) for a in members1 for b in members2)
-            # Touching / overlapping groups are layered composition (a
-            # label on an image, a knob on a slider track), not spacing.
-            if min_inter == 0:
-                continue
             if min_inter <= max_intra:
                 findings.append(
                     Finding(
@@ -561,9 +558,17 @@ def _check_reach(layout: Layout) -> list[Finding]:
 # ============================================================================
 
 
+def _is_large_text(el: Element) -> bool | None:
+    """WCAG large text (>=24, or >=18.66 at weight >=700); None if size unknown."""
+    if el.font_size is None:
+        return None
+    bold = el.font_weight is not None and el.font_weight >= 700
+    return el.font_size >= 24 or (bold and el.font_size >= 18.66)
+
+
 def _check_color_contrast(layout: Layout) -> list[Finding]:
     """For every `text` element with both `fg` and `bg` populated,
-    run WCAG luminance contrast against AA + AAA thresholds.
+    run the WCAG AA luminance contrast check for its text size.
 
     0.2.2: this is the bridge between layout data (lumo-figma render)
     and the WCAG tool. Without it, design audit catches geometry but
@@ -581,13 +586,14 @@ def _check_color_contrast(layout: Layout) -> list[Finding]:
             continue
         if not el.fg or not el.bg:
             continue
-        # WCAG large text = ≥18pt or ≥14pt bold. We don't have font
-        # metrics from Figma yet, so assume "normal" — the stricter
-        # threshold. This is the honesty rule: when unsure, apply the
-        # tighter rule rather than under-report.
-        aa = check_pair(el.fg, el.bg, "AA", "normal")
+        # WCAG large text = 18pt (24px) or 14pt (18.66px) bold, 3:1 instead
+        # of 4.5:1. Unknown size: report only what fails at any size (3:1),
+        # never guess "normal" — that flagged every large grey heading.
+        size: Literal["normal", "large"] = "large" if _is_large_text(el) is not False else "normal"
+        aa = check_pair(el.fg, el.bg, "AA", size)
         if aa.passes:
             continue
+        required = 3.0 if size == "large" else 4.5
         findings.append(Finding(
             check="fitts_color_contrast",
             severity="high",
@@ -596,7 +602,7 @@ def _check_color_contrast(layout: Layout) -> list[Finding]:
             message=(
                 f"Text element '{el.id}' has {aa.ratio:.2f}:1 contrast "
                 f"between {el.fg} on {el.bg} — fails WCAG AA "
-                f"(needs ≥4.5:1)."
+                f"(needs ≥{required:g}:1)."
             ),
             recommendation=(
                 "Darken the foreground, lighten the background, or run "
@@ -604,26 +610,17 @@ def _check_color_contrast(layout: Layout) -> list[Finding]:
                 f"'{el.fg}' --bg '{el.bg}'` for an auto-correction that "
                 "preserves hue and chroma (OKLCH-based)."
             ),
-            metric={"ratio": aa.ratio, "required": 4.5},
+            metric={"ratio": aa.ratio, "required": required},
         ))
     return findings
 
 
-def check_layout(layout: Layout, *, gestalt: bool = False) -> ReportSummary:
-    """Run every theory check on one layout.
-
-    `gestalt` is opt-in (0.2.3). Proximity needs the groups the designer
-    intends; Figma layer groups are structure, not perception (two
-    min/max labels at opposite slider ends share one layer group). On a
-    real design every remaining proximity finding was false, so it
-    runs only when the caller vouches for the `group` fields.
-    """
+def check_layout(layout: Layout) -> ReportSummary:
     findings: list[Finding] = []
     findings.extend(_check_tap_target(layout))
     findings.extend(_check_fitts(layout))
     findings.extend(_check_hick(layout))
-    if gestalt:
-        findings.extend(_check_gestalt_proximity(layout))
+    findings.extend(_check_gestalt_proximity(layout))
     findings.extend(_check_reach(layout))
     findings.extend(_check_color_contrast(layout))
 

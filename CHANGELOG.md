@@ -12,25 +12,27 @@ and Lumo adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Design dogfood fixes (0.2.3).** `lumo-figma render` + `lumo-theory`
   on 15 frames of a design-system Figma file produced 457 findings
   and none were real defects. Each cause is fixed with a regression test;
-  the same frames now give 4 "verify the touch container" findings.
+  the same frames (rendered with `--unit pt`) now give 4 "verify the
+  touch container" findings.
   - Render: an INSTANCE is a tap target only with an interactive keyword
     in its layer or main component (set) name; layers inside a target are
-    not targets (one button was counted three times), and a layer holding
-    two or more targets (tab bar, list) is a container, not a target; `list item` / `cell`
-    → `list_item`; icon-font TEXT (Material Symbols) → `icon`.
-  - Render: each container is its own group (repeated names get `_2`,
-    `_3` instead of merging across the screen); new `enclosed` flag for
-    children of filled / stroked containers; TEXT elements carry `text`
-    (visible characters — layer names are often copied); `screen.unit`
-    inferred as `pt` for iPhone frame widths, `--unit` overrides.
-  - Theory: contrast reports WCAG AA failures only (AAA-only was every
-    secondary grey); Hick counts buttons / tabs / nav items, not list
-    rows; Gestalt compares edge gaps (largest internal gap vs gap to the
-    next group), skips enclosed and touching groups, and is opt-in
-    (`--gestalt`, MCP `gestalt=true`) because layer groups are not the
-    intended visual groups.
-  - MCP `lumo_theory_check` now uses the CLI parser: `fg` / `bg`,
-    `hit_w` / `hit_h` and `enclosed` used to be dropped, so contrast never
+    not targets (one button was counted three times); `tab bar` / `nav
+    bar` / `bottom nav` are containers, not items; `list item` / `cell` →
+    `list_item`; icon-font TEXT (Material Symbols) → `icon`.
+  - Render: Figma layer structure is no longer emitted as `group` (it is
+    how the file is organised, not what the eye groups); elements carry
+    `container` instead (unique per frame, `_2` / `_3` on repeated names).
+    TEXT elements carry `text`, `font_size`, `font_weight`. `screen.unit`
+    is `dp` unless `--unit` is given — a frame width does not tell the
+    platform.
+  - Theory: contrast reports WCAG AA failures only (AAA is not a defect
+    bar) and uses the text size (3:1 for large text); with unknown size
+    it reports only what fails at any size. Hick counts buttons / tabs /
+    nav items, not list rows, scoped by `group` or else `container`.
+    Gestalt compares edge gaps (largest internal gap of the looser group
+    vs the gap between groups) and reads only `group`.
+  - One layout parser for the theory and parity CLIs and both MCP tools:
+    MCP used to drop `fg` / `bg` and `hit_w` / `hit_h`, so contrast never
     ran through MCP.
 - **`lumo-spec` works with current models and SDKs.** No `temperature`
   (removed in `anthropic` 2.x, rejected by current models) and no forced

@@ -310,8 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=["dp", "pt"],
         default=None,
         help=(
-            "Layout unit. Default: pt for iPhone frame widths (375, 390, 393, 402, "
-            "430, ...), dp otherwise. Decides the tap-target minimum (44pt / 48dp)."
+            "Layout unit (default dp). Pass pt for an iOS design: it decides the "
+            "tap-target minimum (44pt / 48dp). A frame width does not tell the platform."
         ),
     )
     render.add_argument(

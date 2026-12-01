@@ -595,7 +595,7 @@ def test_render_raises_on_root_without_bbox() -> None:
     assert "absoluteBoundingBox" in str(exc.value)
 
 
-def test_render_group_hint_propagates_to_children() -> None:
+def test_render_container_propagates_to_children() -> None:
     payload = _figma_nodes_payload("1:23", children=[
         {"id": "1:24", "name": "Bottom Nav", "type": "FRAME",
          "absoluteBoundingBox": {"x": 0, "y": 800, "width": 411, "height": 80},
@@ -606,7 +606,7 @@ def test_render_group_hint_propagates_to_children() -> None:
     ])
     report = _parse_node_layout_payload(payload, "1:23")
     home = next(e for e in report.elements if e.id == "nav_home")
-    assert home.group == "bottom_nav"
+    assert home.container == "bottom_nav" and home.group is None
 
 
 def test_fetch_node_layout_via_mock_http(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -962,33 +962,8 @@ def test_repeated_container_names_get_distinct_groups() -> None:
 
     payload = _figma_nodes_payload("1:23", children=[row(1, 100), row(2, 700)])
     els = _by_id(payload)
-    assert els["t1"].group == "content"
-    assert els["t2"].group == "content_2"
-
-
-def test_filled_or_stroked_container_marks_children_enclosed() -> None:
-    fill = [{"type": "SOLID", "color": {"r": 1, "g": 1, "b": 1, "a": 1}}]
-    payload = _figma_nodes_payload("1:23", children=[
-        {"id": "1:24", "name": "Card", "type": "FRAME", "fills": fill, "absoluteBoundingBox": _bbox(16, 100, 379, 120),
-         "children": [{"id": "1:25", "name": "a", "type": "TEXT", "absoluteBoundingBox": _bbox(32, 116, 100, 24)}]},
-        {"id": "1:26", "name": "Outlined", "type": "FRAME", "strokeWeight": 1,
-         "strokes": [{"type": "SOLID", "color": {"r": 0, "g": 0, "b": 0, "a": 1}}],
-         "absoluteBoundingBox": _bbox(16, 240, 379, 120),
-         "children": [{"id": "1:27", "name": "b", "type": "TEXT", "absoluteBoundingBox": _bbox(32, 256, 100, 24)}]},
-        {"id": "1:28", "name": "Plain", "type": "FRAME", "absoluteBoundingBox": _bbox(16, 380, 379, 120),
-         "children": [{"id": "1:29", "name": "c", "type": "TEXT", "absoluteBoundingBox": _bbox(32, 396, 100, 24)}]},
-    ])
-    els = _by_id(payload)
-    assert els["a"].enclosed and els["b"].enclosed
-    assert not els["c"].enclosed
-    assert els["a"].to_dict()["enclosed"] is True
-    assert "enclosed" not in els["c"].to_dict()
-
-
-@pytest.mark.parametrize("width,unit", [(402, "pt"), (390, "pt"), (375, "pt"), (411, "dp"), (360, "dp")])
-def test_unit_inferred_from_frame_width(width: float, unit: str) -> None:
-    payload = _figma_nodes_payload("1:23", frame_w=width)
-    assert _parse_node_layout_payload(payload, "1:23").unit == unit
+    assert els["t1"].container == "content" and els["t1"].group is None
+    assert els["t2"].container == "content_2"
 
 
 def test_unit_override_wins() -> None:
@@ -1038,7 +1013,7 @@ def test_generated_group_names_never_collide_with_real_names() -> None:
                 "children": [{"id": f"1:{i}0", "name": f"t{i}", "type": "TEXT",
                               "absoluteBoundingBox": _bbox(32, y + 16, 100, 24)}]}
     payload = _figma_nodes_payload("1:23", children=[frame(1, "row", 100), frame(2, "row_2", 200), frame(3, "row", 300)])
-    groups = [_by_id(payload)[f"t{i}"].group for i in (1, 2, 3)]
+    groups = [_by_id(payload)[f"t{i}"].container for i in (1, 2, 3)]
     assert len(set(groups)) == 3
 
 
@@ -1063,3 +1038,32 @@ def test_target_wrapping_one_inner_component_stays_one_target() -> None:
     els = _by_id(payload)
     assert els["settings_list_item"].role == "list_item"
     assert els["list_item_content"].role == "decorative"
+
+
+@pytest.mark.parametrize("width", [402, 390, 411, 360])
+def test_unit_is_dp_unless_given_whatever_the_frame_width(width: float) -> None:
+    payload = _figma_nodes_payload("1:23", frame_w=width)
+    assert _parse_node_layout_payload(payload, "1:23").unit == "dp"
+    assert _parse_node_layout_payload(payload, "1:23", unit="pt").unit == "pt"
+
+
+def test_text_carries_font_size_and_weight() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Heading", "type": "TEXT", "characters": "Hi",
+         "style": {"fontFamily": "Inter", "fontSize": 24, "fontWeight": 700},
+         "absoluteBoundingBox": _bbox(16, 100, 200, 32)},
+    ])
+    e = _by_id(payload)["heading"]
+    assert (e.font_size, e.font_weight) == (24.0, 700.0)
+    assert e.to_dict()["font_size"] == 24.0
+
+
+def test_tab_bar_and_nav_bar_names_are_not_items() -> None:
+    payload = _figma_nodes_payload("1:23", children=[
+        {"id": "1:24", "name": "Nav Bar", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 0, 411, 56)},
+        {"id": "1:25", "name": "Tab bar", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 800, 411, 84)},
+        {"id": "1:26", "name": "nav_home", "type": "INSTANCE", "absoluteBoundingBox": _bbox(0, 800, 100, 56)},
+    ])
+    els = _by_id(payload)
+    assert els["nav_bar"].role == "decorative" and els["tab_bar"].role == "decorative"
+    assert els["nav_home"].role == "nav_item"

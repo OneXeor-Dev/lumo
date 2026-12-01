@@ -672,9 +672,10 @@ _FIGMA_RENDERABLE_TYPES = frozenset({
     "LINE", "TEXT", "BOOLEAN_OPERATION", "STAMP", "SLICE",
 })
 
-# Container types whose name should be propagated as `group` to
-# descendant elements. The root frame's name is NOT used as group —
-# it's the screen, not a sub-group.
+# Container types whose name is propagated as `container` to descendant
+# elements. The root frame's name is NOT used — it's the screen. Figma
+# layer structure is never emitted as `group`: layers are how a designer
+# organised the file, not what the eye groups (Gestalt reads `group`).
 _FIGMA_GROUP_TYPES = frozenset({
     "FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "SECTION",
 })
@@ -730,7 +731,8 @@ def _sanitise_id(name: str, fallback: str) -> str:
 # with spaces and slashes turned into `_`.
 _FIGMA_BUTTON_RE = re.compile(r"button|btn|cta|switch|toggle|checkbox|radio|(^|_)(fab|chip|link)")
 _FIGMA_LIST_ITEM_RE = re.compile(r"list_?item|(^|_)cell(_|\d|$)")
-_FIGMA_TAB_RE = re.compile(r"(^|_)tab(_|\d|$)|tab_bar|bottom_nav|(^|_)nav_")
+# Item names only: `tab_bar` / `nav_bar` / `bottom_nav` are containers.
+_FIGMA_TAB_RE = re.compile(r"(^|_)tab(?!_?bar)(_|\d|$)|(^|_)nav_(?!bar)")
 # Icon fonts draw glyphs as TEXT nodes (Material Symbols ligatures).
 _FIGMA_ICON_FONT_RE = re.compile(r"symbols|icons|awesome", re.IGNORECASE)
 
@@ -787,6 +789,12 @@ def _figma_role(node: Mapping[str, Any], name_lower: str, component_name: str = 
     return "decorative"
 
 
+def _style_number(node: Mapping[str, Any], key: str) -> float | None:
+    """A numeric TEXT style value (`fontSize`, `fontWeight`), or None."""
+    value = (node.get("style") or {}).get(key)
+    return float(value) if isinstance(value, (int, float)) else None
+
+
 def _component_name(node: Mapping[str, Any], components: Mapping[str, Any], component_sets: Mapping[str, Any]) -> str:
     """Main component set name (or component name) of an INSTANCE,
     normalised like layer names. Variant components are named by their
@@ -796,16 +804,6 @@ def _component_name(node: Mapping[str, Any], components: Mapping[str, Any], comp
     set_name = (component_sets.get(str(comp.get("componentSetId") or "")) or {}).get("name") or ""
     name = str(set_name or comp.get("name") or "")
     return name.lower().replace(" ", "_").replace("/", "_")
-
-
-def _has_visible_edge(node: Mapping[str, Any]) -> bool:
-    """True when the container draws its own surface: a solid fill (see
-    `_extract_solid_fill`) or a visible stroke."""
-    if _extract_solid_fill(node) is not None:
-        return True
-    if float(node.get("strokeWeight") or 0.0) <= 0:
-        return False
-    return any(s.get("visible", True) for s in node.get("strokes") or [])
 
 
 def _is_square(node: Mapping[str, Any]) -> bool:
@@ -901,11 +899,10 @@ def _walk_figma_tree(
 
     elements: list[Element] = []
     id_counter: dict[str, int] = {}
-    used_groups: set[str] = set()
+    used_containers: set[str] = set()
     comps = components or {}
     comp_sets = component_sets or {}
     role_cache: dict[int, str] = {}
-    count_cache: dict[int, int] = {}
 
     def candidate_role(node: Mapping[str, Any]) -> str:
         key = id(node)
@@ -915,17 +912,6 @@ def _walk_figma_tree(
             component_name = _component_name(node, comps, comp_sets) if ntype == "INSTANCE" else ""
             role_cache[key] = _figma_role(node, name_lower, component_name)
         return role_cache[key]
-
-    def inner_targets(node: Mapping[str, Any]) -> int:
-        """Number of outermost visible descendants that look interactive."""
-        key = id(node)
-        if key not in count_cache:
-            count_cache[key] = sum(
-                1 if candidate_role(child) in _INTERACTIVE_ROLES else inner_targets(child)
-                for child in node.get("children", []) or []
-                if child.get("visible") is not False
-            )
-        return count_cache[key]
     nodes_seen = 0
     skipped_invisible = 0
     skipped_no_bbox = 0
@@ -937,10 +923,9 @@ def _walk_figma_tree(
 
     def visit(
         node: Mapping[str, Any],
-        parent_group: str | None,
+        parent_container: str | None,
         depth: int,
         ancestor_bg: str | None,
-        enclosed: bool = False,
         in_target: bool = False,
     ) -> None:
         nonlocal nodes_seen, skipped_invisible, skipped_no_bbox, truncated
@@ -968,11 +953,6 @@ def _walk_figma_tree(
         # Inside a tap target, layers (background, glyph, label, a nested
         # wrapper component) are parts of that one target.
         if in_target and role in _INTERACTIVE_ROLES:
-            role = "decorative"
-        # A layer that looks interactive but holds two or more interactive
-        # layers is a container (tab bar, list, form): its children are the
-        # targets, not the container.
-        if role in _INTERACTIVE_ROLES and inner_targets(node) >= 2:
             role = "decorative"
         is_target = role in _INTERACTIVE_ROLES
         if not is_root and ntype in _FIGMA_RENDERABLE_TYPES:
@@ -1010,40 +990,37 @@ def _walk_figma_tree(
                     w=float(bbox["width"]),
                     h=float(bbox["height"]),
                     source="ast-resolved",  # placeholder; overridden below
-                    group=parent_group,
+                    container=parent_container,
                     fg=fg_hex,
                     bg=bg_hex,
-                    enclosed=enclosed,
                     text=node.get("characters") if ntype == "TEXT" else None,
+                    font_size=_style_number(node, "fontSize") if ntype == "TEXT" else None,
+                    font_weight=_style_number(node, "fontWeight") if ntype == "TEXT" else None,
                 ))
 
-        # Determine the group hint we pass to children.
-        # Each container is its own group. Layer names repeat (`icon`,
-        # `content`), so the same name in two places gets `_2`, `_3`:
-        # merging them made one "group" span the whole screen.
-        child_enclosed = enclosed
-        child_group: str | None
+        # Container id passed to children. Layer names repeat (`icon`,
+        # `content`), so the same name in two places gets `_2`, `_3`.
+        child_container: str | None
         if ntype in _FIGMA_GROUP_TYPES and not is_root:
             base = _sanitise_id(name, "")
             if base:
-                child_group = base
+                child_container = base
                 n = 1
-                while child_group in used_groups:
+                while child_container in used_containers:
                     n += 1
-                    child_group = f"{base}_{n}"
-                used_groups.add(child_group)
-                child_enclosed = _has_visible_edge(node)
+                    child_container = f"{base}_{n}"
+                used_containers.add(child_container)
             else:
-                child_group = parent_group
+                child_container = parent_container
         else:
-            child_group = parent_group
+            child_container = parent_container
 
         # Pass down the bg context. If this node has its own solid fill,
         # children see it as their ancestor_bg; otherwise inherit.
         child_bg = own_fill if own_fill is not None else ancestor_bg
 
         for child in node.get("children", []) or []:
-            visit(child, child_group, depth + 1, child_bg, child_enclosed, in_target or is_target)
+            visit(child, child_container, depth + 1, child_bg, in_target or is_target)
 
     visit(root_node, None, depth=0, ancestor_bg=root_bg)
 
@@ -1057,12 +1034,14 @@ def _walk_figma_tree(
             x=e.x, y=e.y, w=e.w, h=e.h,
             source="measured",
             group=e.group,
+            container=e.container,
             weight=e.weight,
             reason=e.reason,
             fg=e.fg,
             bg=e.bg,
-            enclosed=e.enclosed,
             text=e.text,
+            font_size=e.font_size,
+            font_weight=e.font_weight,
         )
         for e in elements
     )
@@ -1074,16 +1053,6 @@ def _walk_figma_tree(
         truncated_depth=truncated,
     )
     return measured_elements, screen_dims, stats
-
-
-# Logical widths of iPhone frames (pt). A Figma frame of one of these
-# widths is an iOS design, so the 44pt HIG tap target applies, not the
-# 48dp Material one. Override with `unit=`.
-_IPHONE_FRAME_WIDTHS = frozenset({320.0, 375.0, 390.0, 393.0, 402.0, 414.0, 428.0, 430.0, 440.0})
-
-
-def _infer_unit(frame_width: float) -> Literal["dp", "pt"]:
-    return "pt" if round(frame_width) in _IPHONE_FRAME_WIDTHS else "dp"
 
 
 def fetch_node_layout(
@@ -1104,8 +1073,9 @@ def fetch_node_layout(
     resolution (e.g. Figma frame is 1440px wide but you want to apply
     `lumo-theory check` at 411dp).
 
-    `unit` defaults to `pt` for iPhone frame widths (375, 390, 393, 402,
-    430, …) and `dp` otherwise.
+    `unit` is `dp` unless given: a frame's width does not tell the
+    platform (393 and 320 are both iPhone and Android widths), so the
+    caller states it (`pt` applies the 44pt HIG tap target).
 
     Returns a `RenderReport` with `source: "measured"` on every element.
     """
@@ -1158,7 +1128,7 @@ def _parse_node_layout_payload(
     return RenderReport(
         screen_width=width,
         screen_height=screen_height if screen_height is not None else screen_dims["height"],
-        unit=unit or _infer_unit(width),
+        unit=unit or "dp",
         elements=elements,
     )
 

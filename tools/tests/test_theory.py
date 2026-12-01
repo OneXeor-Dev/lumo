@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from lumo.theory.cli import _layout_from_dict
+from lumo.theory.cli import layout_from_dict
 from lumo.theory.core import Element, Layout, Screen, check_layout
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -239,7 +239,7 @@ def test_gestalt_proximity_violation_when_groups_overlap_in_space() -> None:
         Element(id="b1", role="text", x=24, y=330, w=80, h=20, group="B"),
         Element(id="b2", role="text", x=24, y=360, w=80, h=20, group="B"),
     ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(elements))
     gestalt = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert gestalt, "Expected gestalt_proximity_violation for overlapping groups"
 
@@ -251,7 +251,7 @@ def test_gestalt_proximity_ok_when_groups_clearly_separated() -> None:
         Element(id="b1", role="text", x=24, y=500, w=80, h=20, group="B"),
         Element(id="b2", role="text", x=24, y=540, w=80, h=20, group="B"),
     ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(elements))
     assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
 
 
@@ -267,21 +267,7 @@ def test_gestalt_uses_largest_internal_gap_not_group_diameter() -> None:
         Element(id="f1", role="text", x=24, y=100 + 5 * 64 + 16, w=354, h=20, group="footer"),
         Element(id="f2", role="text", x=24, y=100 + 5 * 64 + 44, w=354, h=20, group="footer"),
     ]
-    report = check_layout(_layout(rows + footer), gestalt=True)
-    assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
-
-
-def test_gestalt_skips_enclosed_groups() -> None:
-    # Two cards 8dp apart, each with a 40dp internal gap: proximity alone
-    # would merge them, but each card has a visible container (common
-    # region), so the edge separates them.
-    elements = [
-        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="card", enclosed=True),
-        Element(id="a2", role="text", x=24, y=160, w=300, h=20, group="card", enclosed=True),
-        Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="card_2", enclosed=True),
-        Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="card_2", enclosed=True),
-    ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(rows + footer))
     assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
 
 
@@ -292,19 +278,10 @@ def test_gestalt_same_layout_without_region_is_flagged() -> None:
         Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="B"),
         Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="B"),
     ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(elements))
     gestalt = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert len(gestalt) == 1
     assert gestalt[0].metric == {"min_inter": 8.0, "max_intra": 40.0}
-
-
-def test_layout_json_enclosed_flag_is_parsed() -> None:
-    layout = _layout_from_dict({
-        "screen": {"width": 411, "height": 891, "unit": "dp"},
-        "elements": [{"id": "a", "role": "text", "x": 0, "y": 0, "w": 10, "h": 10,
-                      "group": "card", "enclosed": True}],
-    })
-    assert layout.elements[0].enclosed is True
 
 
 # ============================================================================
@@ -379,7 +356,7 @@ def test_well_designed_screen_yields_no_findings() -> None:
         # Primary CTA in safe spot
         Element(id="cta",     role="primary_action", x=24, y=720, w=363, h=56, weight="primary"),
     ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(elements))
     assert report.findings == (), (
         "Well-designed screen should produce no findings, got: "
         f"{[f.check for f in report.findings]}"
@@ -399,7 +376,7 @@ def test_gestalt_skips_nested_container_pairs() -> None:
         Element(id="inner_a", role="list_item",  x=16, y=16, w=368, h=120, group="card"),
         Element(id="inner_b", role="list_item",  x=16, y=16, w=368, h=120, group="card"),
     ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(elements))
     proximity_findings = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert proximity_findings == [], (
         "Nested container pair should be skipped, got: "
@@ -425,7 +402,7 @@ def test_gestalt_still_fires_on_true_sibling_groups_too_close() -> None:
         Element(id="right_a", role="decorative", x=20, y=0,   w=10, h=10, group="right"),
         Element(id="right_b", role="decorative", x=20, y=400, w=10, h=10, group="right"),
     ]
-    report = check_layout(_layout(elements), gestalt=True)
+    report = check_layout(_layout(elements))
     proximity_findings = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
     assert len(proximity_findings) >= 1, (
         "Genuine sibling-group proximity violation should still fire"
@@ -438,11 +415,11 @@ def test_gestalt_still_fires_on_true_sibling_groups_too_close() -> None:
 
 
 def test_contrast_check_fires_high_when_text_fails_aa() -> None:
-    # #888888 on #FFFFFF ≈ 3.5:1 — fails AA (needs 4.5:1).
+    # #888888 on #FFFFFF ≈ 3.5:1 — fails AA for 14dp text (needs 4.5:1).
     layout = _layout([
         Element(
             id="grey_label", role="text", x=24, y=200, w=300, h=20,
-            fg="#888888", bg="#FFFFFF",
+            fg="#888888", bg="#FFFFFF", font_size=14,
         ),
     ])
     report = check_layout(layout)
@@ -514,7 +491,7 @@ def test_contrast_finding_recommendation_mentions_lumo_wcag_fix() -> None:
     layout = _layout([
         Element(
             id="bad", role="text", x=24, y=200, w=300, h=20,
-            fg="#888888", bg="#FFFFFF",
+            fg="#888888", bg="#FFFFFF", font_size=14,
         ),
     ])
     report = check_layout(layout)
@@ -538,7 +515,7 @@ def test_fixture_confirm_screen_with_iconbutton_produces_expected_findings() -> 
       - Full-width primary CTA at the bottom is silent.
     """
     payload = json.loads((FIXTURES / "confirm_screen_with_iconbutton.json").read_text())
-    layout = _layout_from_dict(payload)
+    layout = layout_from_dict(payload)
     report = check_layout(layout)
 
     findings_by_check = {(f.check, f.elements[0]): f for f in report.findings}
@@ -553,36 +530,6 @@ def test_fixture_confirm_screen_with_iconbutton_produces_expected_findings() -> 
     assert not triggered, f"Expected silence on {silent_ids}, got findings for {triggered}"
 
 
-def test_gestalt_is_opt_in() -> None:
-    elements = [
-        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
-        Element(id="a2", role="text", x=24, y=160, w=300, h=20, group="A"),
-        Element(id="b1", role="text", x=24, y=188, w=300, h=20, group="B"),
-        Element(id="b2", role="text", x=24, y=248, w=300, h=20, group="B"),
-    ]
-    assert not any(f.check == "gestalt_proximity_violation" for f in check_layout(_layout(elements)).findings)
-
-
-def test_gestalt_skips_touching_groups() -> None:
-    # Label layered on an image: gap 0 is composition, not spacing.
-    elements = [
-        Element(id="t1", role="text", x=24, y=100, w=80, h=20, group="text"),
-        Element(id="t2", role="text", x=24, y=140, w=80, h=20, group="text"),
-        Element(id="p1", role="image", x=104, y=100, w=200, h=200, group="pic"),
-        Element(id="p2", role="image", x=104, y=310, w=200, h=20, group="pic"),
-    ]
-    report = check_layout(_layout(elements), gestalt=True)
-    assert not any(f.check == "gestalt_proximity_violation" for f in report.findings)
-
-
-def test_layout_json_enclosed_string_false_is_not_true() -> None:
-    layout = _layout_from_dict({
-        "screen": {"width": 411, "height": 891, "unit": "dp"},
-        "elements": [{"id": "a", "role": "text", "x": 0, "y": 0, "w": 10, "h": 10, "enclosed": "false"}],
-    })
-    assert layout.elements[0].enclosed is False
-
-
 def test_gestalt_does_not_depend_on_group_order() -> None:
     # Tight group A (gap 4) next to loose group B (gap 40), 12dp apart:
     # B does not separate from A, whichever comes first.
@@ -591,6 +538,62 @@ def test_gestalt_does_not_depend_on_group_order() -> None:
     b = [Element(id="b1", role="text", x=24, y=156, w=300, h=20, group="B"),
          Element(id="b2", role="text", x=24, y=216, w=300, h=20, group="B")]
     for order in (a + b, b + a):
-        report = check_layout(_layout(order), gestalt=True)
+        report = check_layout(_layout(order))
         found = [f for f in report.findings if f.check == "gestalt_proximity_violation"]
         assert len(found) == 1 and found[0].metric["max_intra"] == 40.0
+
+
+def test_gestalt_flags_touching_groups() -> None:
+    # Gap 0 between groups is the strongest proximity failure.
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, group="A"),
+        Element(id="a2", role="text", x=24, y=130, w=300, h=20, group="A"),
+        Element(id="b1", role="text", x=24, y=150, w=300, h=20, group="B"),
+        Element(id="b2", role="text", x=24, y=180, w=300, h=20, group="B"),
+    ]
+    found = [f for f in check_layout(_layout(elements)).findings if f.check == "gestalt_proximity_violation"]
+    assert len(found) == 1 and found[0].metric["min_inter"] == 0.0
+
+
+def test_hick_uses_container_when_group_is_absent() -> None:
+    tabs = [Element(id=f"t{i}", role="nav_item", x=i * 60, y=800, w=60, h=56, container="tab_bar") for i in range(6)]
+    assert [f.metric["n"] for f in check_layout(_layout(tabs)).findings if f.check == "hick_overload"] == [6]
+
+
+def test_gestalt_ignores_container() -> None:
+    # Structure is not perception: `container` never feeds proximity.
+    elements = [
+        Element(id="a1", role="text", x=24, y=100, w=300, h=20, container="A"),
+        Element(id="a2", role="text", x=24, y=160, w=300, h=20, container="A"),
+        Element(id="b1", role="text", x=24, y=188, w=300, h=20, container="B"),
+        Element(id="b2", role="text", x=24, y=248, w=300, h=20, container="B"),
+    ]
+    assert not any(f.check == "gestalt_proximity_violation" for f in check_layout(_layout(elements)).findings)
+
+
+def test_contrast_large_text_uses_three_to_one() -> None:
+    # #949494 on white ≈ 3.03:1: fails normal text, passes large text.
+    big = Element(id="h", role="text", x=24, y=100, w=300, h=30, fg="#949494", bg="#FFFFFF", font_size=24)
+    bold = Element(id="b", role="text", x=24, y=140, w=300, h=24, fg="#949494", bg="#FFFFFF",
+                   font_size=19, font_weight=700)
+    small = Element(id="s", role="text", x=24, y=180, w=300, h=20, fg="#949494", bg="#FFFFFF", font_size=14)
+    flagged = [f.elements[0] for f in check_layout(_layout([big, bold, small])).findings
+               if f.check == "fitts_color_contrast"]
+    assert flagged == ["s"]
+
+
+def test_contrast_unknown_size_reports_only_fails_at_any_size() -> None:
+    between = Element(id="m", role="text", x=24, y=100, w=300, h=20, fg="#949494", bg="#FFFFFF")
+    clear_fail = Element(id="f", role="text", x=24, y=140, w=300, h=20, fg="#BBBBBB", bg="#FFFFFF")
+    found = [f for f in check_layout(_layout([between, clear_fail])).findings if f.check == "fitts_color_contrast"]
+    assert [f.elements[0] for f in found] == ["f"] and found[0].metric["required"] == 3.0
+
+
+def test_layout_json_font_and_container_fields_are_parsed() -> None:
+    layout = layout_from_dict({
+        "screen": {"width": 411, "height": 891, "unit": "dp"},
+        "elements": [{"id": "a", "role": "text", "x": 0, "y": 0, "w": 10, "h": 10,
+                      "container": "card", "font_size": 24, "font_weight": 700}],
+    })
+    e = layout.elements[0]
+    assert (e.container, e.font_size, e.font_weight) == ("card", 24.0, 700.0)
