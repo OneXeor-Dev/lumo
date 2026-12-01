@@ -50,6 +50,7 @@ async def test_server_registers_all_tools() -> None:
         "lumo_figma_render",
         "lumo_render_compose",
         "lumo_render_swiftui",
+        "lumo_spec_check",
     }
 
 
@@ -454,3 +455,35 @@ def test_render_swiftui_wrapper_surfaces_unknown_view() -> None:
     c = next(e for e in out["elements"] if e["id"] == "c")
     assert c["source"] == "ast-unresolved"
     assert "unknown view: CustomWidget" in c["reason"]
+
+
+def test_spec_check_wrapper_runs_the_cli_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """lumo_spec_check builds a Markdown spec and returns the CLI JSON envelope."""
+    import importlib
+    from typing import Any
+
+    from lumo.spec.llm import LLMResult
+
+    server_module = importlib.import_module("lumo.mcp.server")
+
+    finding = {
+        "id": "missing_required_element", "severity": "high", "confidence": "high",
+        "element": None, "message": "No Continue button.",
+        "evidence": "a Continue button", "recommendation": "Add it.",
+    }
+
+    class Fake:
+        def __init__(self, base_url: str | None = None) -> None:
+            self.base_url = base_url
+
+        def call(self, system: list[dict[str, Any]], user: str, model: str) -> LLMResult:
+            assert "a Continue button" in user
+            return LLMResult(findings=[finding], input_tokens=1, output_tokens=1)
+
+    monkeypatch.setattr(server_module, "AnthropicCaller", Fake)
+    out = server_module.lumo_spec_check(
+        layout={"screen": {"width": 411, "height": 891, "unit": "dp"}, "elements": []},
+        spec_markdown="# Login\n\nThe screen has a Continue button.",
+    )
+    assert out["spec"]["source_type"] == "markdown"
+    assert [f["id"] for f in out["findings"]] == ["missing_required_element"]

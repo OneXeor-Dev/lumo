@@ -53,6 +53,11 @@ from lumo.source.core import (
     check_compose,
     check_swiftui,
 )
+from lumo.spec.check import run_check as spec_run_check
+from lumo.spec.llm import DEFAULT_MODEL as DEFAULT_SPEC_MODEL
+from lumo.spec.llm import AnthropicCaller
+from lumo.spec.output import to_json_dict as spec_to_json_dict
+from lumo.spec.sources.markdown import markdown_document
 from lumo.theory.core import check_layout, layout_from_dict
 from lumo.wcag.core import auto_correct, check_pair
 
@@ -745,6 +750,52 @@ def lumo_render_swiftui(
 # Entrypoint
 # ============================================================================
 
+
+
+# ============================================================================
+# Tool 11 — spec_check (LLM)
+# ============================================================================
+
+
+@server.tool()
+def lumo_spec_check(
+    layout: dict[str, Any],
+    spec_markdown: str,
+    model: str | None = None,
+    base_url: str | None = None,
+    severity_floor: str | None = None,
+) -> dict[str, Any]:
+    """Check a layout against a product spec written in Markdown (LLM).
+
+    The only Lumo tool that calls a model: it answers "does the layout do
+    what the spec asks?" — missing required elements, copy mismatches,
+    extra elements. Every finding quotes the spec verbatim (`evidence`);
+    findings whose quote is not in the spec are dropped. `source` on every
+    finding is `llm-derived`.
+
+    Auth: `LUMO_ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY`) from the
+    environment; `base_url` / `LUMO_ANTHROPIC_BASE_URL` for an
+    Anthropic-compatible gateway. Needs `pip install lumo-mobile[spec]`.
+
+    Args:
+        layout: Lumo layout JSON (any source; `text` fields help).
+        spec_markdown: The spec text in Markdown.
+        model: Model id (default: claude-haiku-5-5).
+        base_url: Optional Anthropic-compatible base URL.
+        severity_floor: Drop findings below this severity.
+
+    Returns:
+        The same JSON envelope as `lumo-spec check --json`.
+    """
+    spec = markdown_document(spec_markdown, source_id="mcp", fallback_title="spec")
+    report = spec_run_check(
+        spec=spec,
+        layout=layout,
+        caller=AnthropicCaller(base_url=base_url),
+        model=model or DEFAULT_SPEC_MODEL,
+        severity_floor=severity_floor,
+    )
+    return spec_to_json_dict(report)
 
 def main() -> None:
     """Run the Lumo MCP server over stdio (the MCP standard for local tools)."""
